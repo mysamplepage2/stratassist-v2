@@ -1,0 +1,20 @@
+{
+  "document": "test_document.docx",
+  "nodes": [
+    {
+      "id": "entity_0",
+      "label": "x\\\u052fu\u04d9_\u0017zKu-\u0006\u00c9P\u000b\u0004\u0006\u00055R\u001e\u00167zTX\u0014qeT\u0013B\u0013\u0016_0=\u0013~Jb~\u0006[b~]4\u00021?\u001cX\u071b\u0016_\r\u0519*J\u0001\u000b/\r\u052eu\u04d9_y\u000b*K\u0005\u00151\u000e0|>\u001fqP'0(E\u0016\u0563\u001aX+\u06efj\u073e0YF!cW",
+      "type": "pain_point",
+      "context": "x\\\u052fu\u04d9_\u0017zKu-\u0006\u00c9P\u000b\u0004\u0006\u00055R\u001e\u00167zTX\u0014qeT\u0013B\u0013\u0016_0=\u0013~Jb~\u0006[b~]4\u00021?\u001cX\u071b\u0016_\r\u0519*J\u0001\u000b/\r\u052eu\u04d9_y\u000b*K\u0005\u00151\u000e0|>\u001fqP'0(E\u0016\u0563\u001aX+\u06efj\u073e0YF!cW8YOI\u0004pK\u032fF b.u1z\u032fVwO\u0015\u01c5/\u0002]3fz3Ab~\u001d`~vf\"\u05012?A!O`X\u0000\u0013\u0018\u0015\u01d5d~\u0418\rgAp\u0001_\u0017@\u000fg\u0003{fZo\u07f4T\u0014`\u0007_3\uda9b\udc16z[Xb~\u001d`~|X\b\u001dA}~BU",
+      "confidence": 0.7
+    }
+  ],
+  "edges": [],
+  "metadata": {
+    "total_entities": 1,
+    "total_relationships": 0,
+    "entity_types": {
+      "pain_point": 1
+    }
+  }
+}

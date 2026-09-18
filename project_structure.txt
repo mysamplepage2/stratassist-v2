@@ -1,0 +1,29 @@
+stratassist-v2/
+├── app/
+│   ├── __init__.py
+│   ├── main.py                 # FastAPI app
+│   ├── config.py              # Settings (OpenAI key, etc)
+│   ├── services/
+│   │   ├── __init__.py
+│   │   ├── graphify_parser.py # Document → graph.json
+│   │   ├── playwright_research.py  # Web scraping
+│   │   ├── llm_chains.py      # LangChain orchestration
+│   │   └── content_gen.py     # Email generation
+│   ├── models/
+│   │   ├── __init__.py
+│   │   ├── database.py        # SQLite models
+│   │   └── schemas.py         # Pydantic schemas
+│   └── api/
+│       ├── __init__.py
+│       └── routes.py          # API endpoints
+├── docker/
+│   ├── Dockerfile
+│   └── docker-compose.yml
+├── configs/
+│   └── .env.example
+├── uploads/                    # BGCC documents
+├── outputs/                    # Generated emails & graphs
+├── requirements.txt
+├── run.py                      # Startup launcher
+├── FRIEND_SETUP.md            # Friend setup guide
+└── README.md

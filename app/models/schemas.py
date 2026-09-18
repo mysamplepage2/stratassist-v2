@@ -1,0 +1,88 @@
+"""
+Pydantic schemas for API validation
+"""
+from pydantic import BaseModel, EmailStr, HttpUrl, Field
+from typing import Optional, List, Dict, Any
+from datetime import datetime
+
+
+class DocumentUploadResponse(BaseModel):
+    """Document upload response"""
+    upload_id: str
+    file_name: str
+    file_type: str
+    status: str
+    graph_json_path: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class CompanyInput(BaseModel):
+    """Company input for analysis"""
+    company_name: str = Field(..., min_length=1, max_length=255)
+    website: Optional[HttpUrl] = None
+    industry: Optional[str] = None
+    location: Optional[str] = None
+
+
+class CompanyResearchResponse(BaseModel):
+    """Company research response"""
+    company_id: str
+    company_name: str
+    website: Optional[str]
+    industry: Optional[str]
+    location: Optional[str]
+    research_summary: str
+    sources: List[str]
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class PainPointsAnalysisResponse(BaseModel):
+    """Pain points analysis response"""
+    analysis_id: str
+    company_name: str
+    pain_points: List[Dict[str, Any]]
+    fit_score: float
+    key_opportunities: List[str]
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class OutreachEmailResponse(BaseModel):
+    """Generated outreach email response"""
+    result_id: str
+    company_name: str
+    email_subject: str
+    email_body: str
+    personalization_score: Optional[float] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class FullAnalysisResponse(BaseModel):
+    """Complete analysis response"""
+    company_id: str
+    company_name: str
+    research: Dict[str, Any]
+    pain_points: List[Dict[str, Any]]
+    fit_score: float
+    email: Dict[str, str]
+    graph_data: Optional[Dict[str, Any]] = None
+    processing_time_seconds: float
+    status: str = "success"
+
+
+class HealthCheckResponse(BaseModel):
+    """Health check response"""
+    status: str
+    service: str
+    version: str = "2.0"

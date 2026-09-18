@@ -1,0 +1,291 @@
+"""
+LangChain orchestration - chains for research, analysis, and content generation
+"""
+import logging
+import json
+from typing import Dict, Any, Optional
+from langchain_openai import OpenAI
+from langchain_core.prompts import PromptTemplate
+
+logger = logging.getLogger(__name__)
+
+
+class StratAssistChains:
+    """
+    LangChain chains for company analysis pipeline
+    - Research Chain: Process web research data
+    - Analysis Chain: Identify pain points and fit
+    - Content Chain: Generate personalized email
+    """
+
+    def __init__(self, openai_key: str, model_main: str = "gpt-4o", model_fast: str = "gpt-4o-mini"):
+        self.openai_key = openai_key
+        self.model_main = model_main
+        self.model_fast = model_fast
+
+        # Initialize LLMs with smart routing
+        self.llm_main = OpenAI(
+            api_key=openai_key,
+            model_name=model_main,
+            temperature=0.7,
+            max_tokens=2000
+        )
+
+        self.llm_fast = OpenAI(
+            api_key=openai_key,
+            model_name=model_fast,
+            temperature=0.7,
+            max_tokens=1000
+        )
+
+        # Create prompt templates
+        self._create_prompts()
+
+    def _create_prompts(self):
+        """Initialize all prompt templates"""
+
+        # Chain 1: Research Processing (fast model)
+        research_template = """Based on the following web research data about a company, extract key insights:
+
+Company: {company_name}
+Research Data:
+{research_data}
+
+Extract:
+1. Company overview (2-3 sentences)
+2. Industry and market position
+3. Key products/services
+4. Company size and funding
+
+Format as structured JSON."""
+
+        self.research_prompt = PromptTemplate(
+            input_variables=["company_name", "research_data"],
+            template=research_template
+        )
+
+        # Chain 2: Pain Points Analysis (main model for quality)
+        pain_points_template = """Given the following company information and BGCC's knowledge graph, identify pain points:
+
+Company: {company_name}
+Industry: {industry}
+Company Info: {company_info}
+
+Knowledge Graph (relevant services/capabilities):
+{knowledge_graph}
+
+Identify 3-5 specific pain points that BGCC can address.
+For each pain point:
+1. State the pain point clearly
+2. Why it matters to the company
+3. How BGCC can help
+
+Format as JSON with array of pain points."""
+
+        self.pain_points_prompt = PromptTemplate(
+            input_variables=["company_name", "industry", "company_info", "knowledge_graph"],
+            template=pain_points_template
+        )
+
+        # Chain 3: Fit Analysis
+        fit_template = """Analyze the fit between BGCC and a target company:
+
+Company: {company_name}
+Pain Points: {pain_points}
+BGCC Capabilities: {bgcc_capabilities}
+
+Provide:
+1. Fit score (1-10)
+2. Top 3 reasons for fit
+3. Potential engagement areas
+4. Estimated value proposition
+
+Format as structured JSON."""
+
+        self.fit_prompt = PromptTemplate(
+            input_variables=["company_name", "pain_points", "bgcc_capabilities"],
+            template=fit_template
+        )
+
+        # Chain 4: Email Content Generation
+        email_template = """Create a personalized outreach email for a target company:
+
+Recipient Company: {company_name}
+Company Summary: {company_summary}
+Pain Points: {pain_points}
+How We Help: {solution}
+Next Steps: {next_steps}
+
+Write a professional, personalized email that:
+1. Shows understanding of their business
+2. Addresses their specific pain points
+3. Proposes clear value
+4. Calls them to action
+
+Email should be:
+- Professional but friendly
+- 150-250 words
+- Personalized and specific
+- Clear call to action
+
+Format:
+SUBJECT: [compelling subject]
+BODY: [email body]"""
+
+        self.email_prompt = PromptTemplate(
+            input_variables=[
+                "company_name", "company_summary", "pain_points", "solution", "next_steps"
+            ],
+            template=email_template
+        )
+
+    def process_research(self, company_name: str, research_data: str) -> Dict[str, Any]:
+        """Chain 1: Process research data"""
+        logger.info(f"Processing research for {company_name}")
+
+        try:
+            # Format prompt
+            prompt_text = self.research_prompt.format(
+                company_name=company_name,
+                research_data=research_data
+            )
+
+            # Call LLM
+            result = self.llm_fast.invoke(prompt_text)
+
+            return {
+                "status": "success",
+                "company_name": company_name,
+                "insights": result,
+                "chain": "research"
+            }
+
+        except Exception as e:
+            logger.error(f"Research chain error: {e}")
+            return {
+                "status": "error",
+                "error": str(e),
+                "chain": "research"
+            }
+
+    def analyze_pain_points(
+        self,
+        company_name: str,
+        industry: str,
+        company_info: str,
+        knowledge_graph: str
+    ) -> Dict[str, Any]:
+        """Chain 2: Analyze pain points"""
+        logger.info(f"Analyzing pain points for {company_name}")
+
+        try:
+            # Format prompt
+            prompt_text = self.pain_points_prompt.format(
+                company_name=company_name,
+                industry=industry,
+                company_info=company_info,
+                knowledge_graph=knowledge_graph
+            )
+
+            # Call LLM
+            result = self.llm_main.invoke(prompt_text)
+
+            return {
+                "status": "success",
+                "company_name": company_name,
+                "pain_points": result,
+                "chain": "pain_points"
+            }
+
+        except Exception as e:
+            logger.error(f"Pain points chain error: {e}")
+            return {
+                "status": "error",
+                "error": str(e),
+                "chain": "pain_points"
+            }
+
+    def analyze_fit(
+        self, company_name: str, pain_points: str, bgcc_capabilities: str
+    ) -> Dict[str, Any]:
+        """Chain 3: Analyze fit"""
+        logger.info(f"Analyzing fit for {company_name}")
+
+        try:
+            # Format prompt
+            prompt_text = self.fit_prompt.format(
+                company_name=company_name,
+                pain_points=pain_points,
+                bgcc_capabilities=bgcc_capabilities
+            )
+
+            # Call LLM
+            result = self.llm_main.invoke(prompt_text)
+
+            return {
+                "status": "success",
+                "company_name": company_name,
+                "fit_analysis": result,
+                "chain": "fit"
+            }
+
+        except Exception as e:
+            logger.error(f"Fit chain error: {e}")
+            return {
+                "status": "error",
+                "error": str(e),
+                "chain": "fit"
+            }
+
+    def generate_email(
+        self,
+        company_name: str,
+        company_summary: str,
+        pain_points: str,
+        solution: str,
+        next_steps: str
+    ) -> Dict[str, Any]:
+        """Chain 4: Generate personalized email"""
+        logger.info(f"Generating email for {company_name}")
+
+        try:
+            # Format prompt
+            prompt_text = self.email_prompt.format(
+                company_name=company_name,
+                company_summary=company_summary,
+                pain_points=pain_points,
+                solution=solution,
+                next_steps=next_steps
+            )
+
+            # Call LLM
+            result = self.llm_main.invoke(prompt_text)
+
+            return {
+                "status": "success",
+                "company_name": company_name,
+                "email": result,
+                "chain": "email"
+            }
+
+        except Exception as e:
+            logger.error(f"Email chain error: {e}")
+            return {
+                "status": "error",
+                "error": str(e),
+                "chain": "email"
+            }
+
+
+# Singleton instance
+_chains = None
+
+
+def get_chains(
+    openai_key: str, model_main: str = "gpt-4o", model_fast: str = "gpt-4o-mini"
+) -> StratAssistChains:
+    """Get or create chains instance"""
+    global _chains
+    if _chains is None:
+        _chains = StratAssistChains(openai_key, model_main, model_fast)
+    return _chains
