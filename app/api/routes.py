@@ -3,8 +3,10 @@ API routes for StratAssist V2
 """
 import logging
 import time
+import requests
 from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
 from sqlalchemy.orm import Session
+from sqlalchemy import desc
 import uuid
 
 from app.config import get_settings
@@ -37,12 +39,91 @@ def get_db(request=None):
 
 @router.get("/health", response_model=schemas.HealthCheckResponse)
 async def health_check():
-    """Health check endpoint"""
+    """Health check endpoint - also reports whether the local Ollama server is reachable"""
+    ollama_ready = False
+    try:
+        r = requests.get(f"{settings.OLLAMA_BASE_URL}/api/tags", timeout=2)
+        ollama_ready = r.status_code == 200
+    except requests.RequestException:
+        pass
+
     return {
         "status": "healthy",
         "service": "StratAssist V2",
-        "version": "2.0"
+        "version": "2.0",
+        "ollama_ready": ollama_ready
     }
+
+
+@router.get("/companies", response_model=list[schemas.CompanyHistoryItem])
+def list_companies(db: Session = Depends(get_db)):
+    """Past analyses, most recent first"""
+    companies = db.query(database.Company).order_by(desc(database.Company.created_at)).all()
+
+    items = []
+    for company in companies:
+        insight = (
+            db.query(database.CompanyInsight)
+            .filter(database.CompanyInsight.company_id == company.company_id)
+            .order_by(desc(database.CompanyInsight.created_at))
+            .first()
+        )
+        result = (
+            db.query(database.OutreachResult)
+            .filter(database.OutreachResult.company_id == company.company_id)
+            .order_by(desc(database.OutreachResult.created_at))
+            .first()
+        )
+        items.append(schemas.CompanyHistoryItem(
+            company_id=company.company_id,
+            company_name=company.company_name,
+            industry=company.industry,
+            fit_score=insight.fit_score if insight else None,
+            email_subject=result.email_subject if result else None,
+            created_at=company.created_at
+        ))
+    return items
+
+
+@router.get("/companies/{company_id}", response_model=schemas.FullAnalysisResponse)
+def get_company(company_id: str, db: Session = Depends(get_db)):
+    """Full stored analysis for one past company"""
+    company = db.query(database.Company).filter(database.Company.company_id == company_id).first()
+    if not company:
+        raise HTTPException(status_code=404, detail="Company not found")
+
+    insight = (
+        db.query(database.CompanyInsight)
+        .filter(database.CompanyInsight.company_id == company_id)
+        .order_by(desc(database.CompanyInsight.created_at))
+        .first()
+    )
+    result = (
+        db.query(database.OutreachResult)
+        .filter(database.OutreachResult.company_id == company_id)
+        .order_by(desc(database.OutreachResult.created_at))
+        .first()
+    )
+    research = (
+        db.query(database.CompanyResearch)
+        .filter(database.CompanyResearch.company_id == company_id)
+        .order_by(desc(database.CompanyResearch.created_at))
+        .first()
+    )
+
+    return schemas.FullAnalysisResponse(
+        company_id=company.company_id,
+        company_name=company.company_name,
+        research={"summary": research.content if research else ""},
+        pain_points=[insight.pain_points] if insight and insight.pain_points else [],
+        fit_score=insight.fit_score if insight and insight.fit_score is not None else 0.0,
+        email={
+            "subject": result.email_subject if result else "",
+            "body": result.email_body if result else ""
+        },
+        processing_time_seconds=0.0,
+        status="success"
+    )
 
 
 @router.post("/upload", response_model=schemas.DocumentUploadResponse)

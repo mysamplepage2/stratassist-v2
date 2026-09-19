@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>StratAssist V2</title>
+<title>Sales Assistant</title>
 <style>
   :root {
     --bg: #0f1115;
@@ -14,6 +14,7 @@
     --accent: #5b8cff;
     --success: #3ddc84;
     --error: #ff5c5c;
+    --warn: #f5a623;
   }
   * { box-sizing: border-box; }
   body {
@@ -23,27 +24,71 @@
     color: var(--text);
   }
   header {
-    padding: 24px 32px;
+    padding: 20px 32px;
     border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
   }
   header h1 { margin: 0; font-size: 20px; }
   header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  .status-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.ok { background: var(--success); }
+  .dot.bad { background: var(--error); }
   main {
-    max-width: 960px;
+    max-width: 1000px;
     margin: 0 auto;
     padding: 32px;
     display: grid;
     gap: 24px;
-    grid-template-columns: 1fr 1fr;
   }
-  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  .banner {
+    background: #2a2110;
+    border: 1px solid #6b5220;
+    color: #f5c25a;
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-size: 13px;
+  }
+  .steps {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+  @media (max-width: 760px) { .steps { grid-template-columns: 1fr; } }
   .panel {
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 10px;
     padding: 20px;
   }
-  .panel h2 { margin-top: 0; font-size: 15px; }
+  .panel .step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: white;
+    font-size: 12px;
+    font-weight: 700;
+    margin-right: 8px;
+  }
+  .panel h2 { margin-top: 0; font-size: 15px; display: flex; align-items: center; }
+  .panel .help { color: var(--muted); font-size: 12px; margin: 0 0 14px 30px; }
   label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
   input[type=text], input[type=url], input[type=file] {
     width: 100%;
@@ -64,11 +109,12 @@
     font-size: 13px;
     cursor: pointer;
   }
+  button.secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
   .status { font-size: 12px; margin-top: 10px; }
   .status.ok { color: var(--success); }
   .status.err { color: var(--error); }
-  .result { grid-column: 1 / -1; }
+  .result { }
   .result pre {
     white-space: pre-wrap;
     word-break: break-word;
@@ -78,7 +124,7 @@
     padding: 12px;
     font-size: 12px;
     color: var(--muted);
-    max-height: 300px;
+    max-height: 260px;
     overflow: auto;
   }
   .email-box {
@@ -91,52 +137,87 @@
   .email-box .subject { font-weight: 600; margin-bottom: 8px; }
   .fit-score { font-size: 28px; font-weight: 700; color: var(--accent); }
   .hidden { display: none; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  tr.clickable { cursor: pointer; }
+  tr.clickable:hover { background: #1d212b; }
+  .empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
+  .score-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: rgba(91,140,255,0.15);
+    color: var(--accent);
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1>StratAssist V2</h1>
-  <p>B2B Sales Intelligence Pipeline — upload a knowledge doc, then analyze a target company.</p>
+  <div>
+    <h1>Sales Assistant</h1>
+    <p>Point it at a company, it researches them and writes a personalized outreach email — runs fully on this computer.</p>
+  </div>
+  <div class="status-pill" id="statusPill">
+    <span class="dot" id="statusDot"></span>
+    <span id="statusText">Checking...</span>
+  </div>
 </header>
 <main>
 
-  <section class="panel">
-    <h2>1. Upload BGCC document</h2>
-    <label for="file">Document (.txt)</label>
-    <input type="file" id="file" accept=".txt,.md">
-    <button id="uploadBtn">Upload</button>
-    <div id="uploadStatus" class="status"></div>
-  </section>
+  <div class="banner hidden" id="ollamaBanner">
+    ⚠️ The local AI engine (Ollama) isn't responding. Open the Ollama app, make sure it's running, then reload this page.
+  </div>
 
-  <section class="panel">
-    <h2>2. Analyze company</h2>
-    <label for="companyName">Company name *</label>
-    <input type="text" id="companyName" placeholder="Acme Corp">
-    <label for="website">Website</label>
-    <input type="url" id="website" placeholder="https://acme.com">
-    <label for="industry">Industry</label>
-    <input type="text" id="industry" placeholder="Manufacturing">
-    <label for="location">Location</label>
-    <input type="text" id="location" placeholder="Austin, TX">
-    <button id="analyzeBtn">Run analysis</button>
-    <div id="analyzeStatus" class="status"></div>
-  </section>
+  <div class="steps">
+    <section class="panel">
+      <h2><span class="step-num">1</span>Teach it about your company <span style="color:var(--muted); font-weight:400; font-size:12px; margin-left:6px;">(optional)</span></h2>
+      <p class="help">Upload a document describing what you offer, so emails can reference it. Skip this if you just want to try it out.</p>
+      <input type="file" id="file" accept=".txt,.md">
+      <button id="uploadBtn">Upload</button>
+      <div id="uploadStatus" class="status"></div>
+    </section>
+
+    <section class="panel">
+      <h2><span class="step-num">2</span>Pick a company to research</h2>
+      <p class="help">Type the name of a company you'd like to reach out to.</p>
+      <label for="companyName">Company name *</label>
+      <input type="text" id="companyName" placeholder="Acme Corp">
+      <label for="website">Website</label>
+      <input type="url" id="website" placeholder="https://acme.com">
+      <label for="industry">Industry</label>
+      <input type="text" id="industry" placeholder="Manufacturing">
+      <label for="location">Location</label>
+      <input type="text" id="location" placeholder="Austin, TX">
+      <button id="analyzeBtn">Research & write email</button>
+      <div id="analyzeStatus" class="status"></div>
+    </section>
+  </div>
 
   <section class="panel result hidden" id="resultPanel">
     <h2>Result</h2>
-    <div>Fit score: <span class="fit-score" id="fitScore">-</span>/10</div>
+    <div>How good a fit: <span class="fit-score" id="fitScore">-</span>/10</div>
 
-    <label>Generated email</label>
+    <label>Ready-to-send email</label>
     <div class="email-box">
       <div class="subject" id="emailSubject"></div>
       <div id="emailBody"></div>
     </div>
 
-    <label>Pain points (raw)</label>
-    <pre id="painPoints"></pre>
+    <details style="margin-top:16px;">
+      <summary style="cursor:pointer; color: var(--muted); font-size:12px;">Show the details behind this (pain points & research notes)</summary>
+      <label>Pain points identified</label>
+      <pre id="painPoints"></pre>
+      <label>Research notes</label>
+      <pre id="research"></pre>
+    </details>
+  </section>
 
-    <label>Research (raw)</label>
-    <pre id="research"></pre>
+  <section class="panel">
+    <h2>Past companies</h2>
+    <div id="historyWrap"><div class="empty">Loading...</div></div>
   </section>
 
 </main>
@@ -147,6 +228,70 @@ const API = "/api/v1";
 function setStatus(el, message, ok) {
   el.textContent = message;
   el.className = "status " + (ok ? "ok" : "err");
+}
+
+function showResult(data) {
+  document.getElementById("resultPanel").classList.remove("hidden");
+  document.getElementById("fitScore").textContent = data.fit_score;
+  document.getElementById("emailSubject").textContent = data.email.subject;
+  document.getElementById("emailBody").textContent = data.email.body;
+  document.getElementById("painPoints").textContent = JSON.stringify(data.pain_points, null, 2);
+  document.getElementById("research").textContent = JSON.stringify(data.research, null, 2);
+  document.getElementById("resultPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function checkHealth() {
+  const dot = document.getElementById("statusDot");
+  const text = document.getElementById("statusText");
+  const banner = document.getElementById("ollamaBanner");
+  try {
+    const res = await fetch(`${API}/health`);
+    const data = await res.json();
+    if (data.ollama_ready) {
+      dot.className = "dot ok";
+      text.textContent = "Ready";
+      banner.classList.add("hidden");
+    } else {
+      dot.className = "dot bad";
+      text.textContent = "AI engine offline";
+      banner.classList.remove("hidden");
+    }
+  } catch (e) {
+    dot.className = "dot bad";
+    text.textContent = "Backend unreachable";
+  }
+}
+
+async function loadHistory() {
+  const wrap = document.getElementById("historyWrap");
+  try {
+    const res = await fetch(`${API}/companies`);
+    const items = await res.json();
+    if (!items.length) {
+      wrap.innerHTML = '<div class="empty">No companies analyzed yet — run step 2 above to create your first one.</div>';
+      return;
+    }
+    const rows = items.map(item => `
+      <tr class="clickable" data-id="${item.company_id}">
+        <td>${item.company_name}</td>
+        <td>${item.industry || "-"}</td>
+        <td>${item.fit_score != null ? `<span class="score-badge">${item.fit_score}/10</span>` : "-"}</td>
+        <td>${new Date(item.created_at).toLocaleString()}</td>
+      </tr>`).join("");
+    wrap.innerHTML = `
+      <table>
+        <thead><tr><th>Company</th><th>Industry</th><th>Fit</th><th>When</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+    wrap.querySelectorAll("tr.clickable").forEach(row => {
+      row.addEventListener("click", async () => {
+        const res = await fetch(`${API}/companies/${row.dataset.id}`);
+        if (res.ok) showResult(await res.json());
+      });
+    });
+  } catch (e) {
+    wrap.innerHTML = '<div class="empty">Couldn\'t load history.</div>';
+  }
 }
 
 document.getElementById("uploadBtn").addEventListener("click", async () => {
@@ -164,7 +309,7 @@ document.getElementById("uploadBtn").addEventListener("click", async () => {
     const res = await fetch(`${API}/upload`, { method: "POST", body: form });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Upload failed");
-    setStatus(statusEl, `Uploaded (id: ${data.upload_id.slice(0, 8)}…)`, true);
+    setStatus(statusEl, `Uploaded: ${data.file_name}`, true);
   } catch (e) {
     setStatus(statusEl, e.message, false);
   }
@@ -187,7 +332,7 @@ document.getElementById("analyzeBtn").addEventListener("click", async () => {
   };
 
   btn.disabled = true;
-  setStatus(statusEl, "Running research + analysis (can take a minute)...", true);
+  setStatus(statusEl, "Working on it — this runs on your computer and can take a few minutes...", true);
   try {
     const res = await fetch(`${API}/analyze`, {
       method: "POST",
@@ -197,19 +342,19 @@ document.getElementById("analyzeBtn").addEventListener("click", async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Analysis failed");
 
-    setStatus(statusEl, `Done in ${data.processing_time_seconds.toFixed(1)}s`, true);
-    document.getElementById("resultPanel").classList.remove("hidden");
-    document.getElementById("fitScore").textContent = data.fit_score;
-    document.getElementById("emailSubject").textContent = data.email.subject;
-    document.getElementById("emailBody").textContent = data.email.body;
-    document.getElementById("painPoints").textContent = JSON.stringify(data.pain_points, null, 2);
-    document.getElementById("research").textContent = JSON.stringify(data.research, null, 2);
+    setStatus(statusEl, `Done in ${data.processing_time_seconds.toFixed(0)}s`, true);
+    showResult(data);
+    loadHistory();
   } catch (e) {
     setStatus(statusEl, e.message, false);
   } finally {
     btn.disabled = false;
   }
 });
+
+checkHealth();
+loadHistory();
+setInterval(checkHealth, 15000);
 </script>
 </body>
 </html>

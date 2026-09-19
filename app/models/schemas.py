@@ -86,3 +86,17 @@ class HealthCheckResponse(BaseModel):
     status: str
     service: str
     version: str = "2.0"
+    ollama_ready: bool = False
+
+
+class CompanyHistoryItem(BaseModel):
+    """One row in the past-analyses list"""
+    company_id: str
+    company_name: str
+    industry: Optional[str] = None
+    fit_score: Optional[float] = None
+    email_subject: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
