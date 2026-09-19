@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StratAssist V2</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --border: #2a2e38;
+    --text: #e6e8ec;
+    --muted: #9aa1ad;
+    --accent: #5b8cff;
+    --success: #3ddc84;
+    --error: #ff5c5c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    padding: 24px 32px;
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  main {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 32px;
+    display: grid;
+    gap: 24px;
+    grid-template-columns: 1fr 1fr;
+  }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+  }
+  .panel h2 { margin-top: 0; font-size: 15px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+  input[type=text], input[type=url], input[type=file] {
+    width: 100%;
+    padding: 8px 10px;
+    background: #0f1115;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 13px;
+  }
+  button {
+    margin-top: 16px;
+    padding: 9px 16px;
+    background: var(--accent);
+    border: none;
+    border-radius: 6px;
+    color: white;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .status { font-size: 12px; margin-top: 10px; }
+  .status.ok { color: var(--success); }
+  .status.err { color: var(--error); }
+  .result { grid-column: 1 / -1; }
+  .result pre {
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: #0f1115;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px;
+    font-size: 12px;
+    color: var(--muted);
+    max-height: 300px;
+    overflow: auto;
+  }
+  .email-box {
+    background: #0f1115;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 16px;
+    margin-top: 8px;
+  }
+  .email-box .subject { font-weight: 600; margin-bottom: 8px; }
+  .fit-score { font-size: 28px; font-weight: 700; color: var(--accent); }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>StratAssist V2</h1>
+  <p>B2B Sales Intelligence Pipeline — upload a knowledge doc, then analyze a target company.</p>
+</header>
+<main>
+
+  <section class="panel">
+    <h2>1. Upload BGCC document</h2>
+    <label for="file">Document (.txt)</label>
+    <input type="file" id="file" accept=".txt,.md">
+    <button id="uploadBtn">Upload</button>
+    <div id="uploadStatus" class="status"></div>
+  </section>
+
+  <section class="panel">
+    <h2>2. Analyze company</h2>
+    <label for="companyName">Company name *</label>
+    <input type="text" id="companyName" placeholder="Acme Corp">
+    <label for="website">Website</label>
+    <input type="url" id="website" placeholder="https://acme.com">
+    <label for="industry">Industry</label>
+    <input type="text" id="industry" placeholder="Manufacturing">
+    <label for="location">Location</label>
+    <input type="text" id="location" placeholder="Austin, TX">
+    <button id="analyzeBtn">Run analysis</button>
+    <div id="analyzeStatus" class="status"></div>
+  </section>
+
+  <section class="panel result hidden" id="resultPanel">
+    <h2>Result</h2>
+    <div>Fit score: <span class="fit-score" id="fitScore">-</span>/10</div>
+
+    <label>Generated email</label>
+    <div class="email-box">
+      <div class="subject" id="emailSubject"></div>
+      <div id="emailBody"></div>
+    </div>
+
+    <label>Pain points (raw)</label>
+    <pre id="painPoints"></pre>
+
+    <label>Research (raw)</label>
+    <pre id="research"></pre>
+  </section>
+
+</main>
+
+<script>
+const API = "/api/v1";
+
+function setStatus(el, message, ok) {
+  el.textContent = message;
+  el.className = "status " + (ok ? "ok" : "err");
+}
+
+document.getElementById("uploadBtn").addEventListener("click", async () => {
+  const fileInput = document.getElementById("file");
+  const statusEl = document.getElementById("uploadStatus");
+  if (!fileInput.files.length) {
+    setStatus(statusEl, "Choose a file first.", false);
+    return;
+  }
+  const form = new FormData();
+  form.append("file", fileInput.files[0]);
+
+  setStatus(statusEl, "Uploading...", true);
+  try {
+    const res = await fetch(`${API}/upload`, { method: "POST", body: form });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Upload failed");
+    setStatus(statusEl, `Uploaded (id: ${data.upload_id.slice(0, 8)}…)`, true);
+  } catch (e) {
+    setStatus(statusEl, e.message, false);
+  }
+});
+
+document.getElementById("analyzeBtn").addEventListener("click", async () => {
+  const statusEl = document.getElementById("analyzeStatus");
+  const btn = document.getElementById("analyzeBtn");
+  const companyName = document.getElementById("companyName").value.trim();
+  if (!companyName) {
+    setStatus(statusEl, "Company name is required.", false);
+    return;
+  }
+
+  const payload = {
+    company_name: companyName,
+    website: document.getElementById("website").value.trim() || null,
+    industry: document.getElementById("industry").value.trim() || null,
+    location: document.getElementById("location").value.trim() || null,
+  };
+
+  btn.disabled = true;
+  setStatus(statusEl, "Running research + analysis (can take a minute)...", true);
+  try {
+    const res = await fetch(`${API}/analyze`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Analysis failed");
+
+    setStatus(statusEl, `Done in ${data.processing_time_seconds.toFixed(1)}s`, true);
+    document.getElementById("resultPanel").classList.remove("hidden");
+    document.getElementById("fitScore").textContent = data.fit_score;
+    document.getElementById("emailSubject").textContent = data.email.subject;
+    document.getElementById("emailBody").textContent = data.email.body;
+    document.getElementById("painPoints").textContent = JSON.stringify(data.pain_points, null, 2);
+    document.getElementById("research").textContent = JSON.stringify(data.research, null, 2);
+  } catch (e) {
+    setStatus(statusEl, e.message, false);
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

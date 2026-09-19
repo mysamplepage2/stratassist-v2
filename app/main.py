@@ -4,7 +4,9 @@ StratAssist V2 - FastAPI main application
 import logging
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from app.config import get_settings, validate_settings
 from app.models.database import init_db, get_session_factory
@@ -77,6 +79,9 @@ app.add_middleware(
 # Include routes
 app.include_router(routes.router)
 
+# Web UI (static, vanilla JS against /api/v1)
+app.mount("/ui", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="ui")
+
 
 @app.get("/")
 async def root():
@@ -85,7 +90,8 @@ async def root():
         "name": "StratAssist V2",
         "version": "2.0.0",
         "status": "running",
-        "docs": "/docs"
+        "docs": "/docs",
+        "ui": "/ui"
     }
 
 
