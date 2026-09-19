@@ -4,7 +4,7 @@ LangChain orchestration - chains for research, analysis, and content generation
 import logging
 import json
 from typing import Dict, Any, Optional
-from langchain_openai import OpenAI
+from langchain_ollama import OllamaLLM
 from langchain_core.prompts import PromptTemplate
 
 logger = logging.getLogger(__name__)
@@ -18,25 +18,19 @@ class StratAssistChains:
     - Content Chain: Generate personalized email
     """
 
-    def __init__(self, openai_key: str, model_main: str = "gpt-4o", model_fast: str = "gpt-4o-mini"):
-        self.openai_key = openai_key
+    def __init__(
+        self,
+        base_url: str = "http://localhost:11434",
+        model_main: str = "llama3.1",
+        model_fast: str = "llama3.1",
+        temperature: float = 0.7
+    ):
         self.model_main = model_main
         self.model_fast = model_fast
 
-        # Initialize LLMs with smart routing
-        self.llm_main = OpenAI(
-            api_key=openai_key,
-            model_name=model_main,
-            temperature=0.7,
-            max_tokens=2000
-        )
-
-        self.llm_fast = OpenAI(
-            api_key=openai_key,
-            model_name=model_fast,
-            temperature=0.7,
-            max_tokens=1000
-        )
+        # Initialize LLMs (both point at local Ollama; same model unless overridden)
+        self.llm_main = OllamaLLM(base_url=base_url, model=model_main, temperature=temperature)
+        self.llm_fast = OllamaLLM(base_url=base_url, model=model_fast, temperature=temperature)
 
         # Create prompt templates
         self._create_prompts()
@@ -282,10 +276,13 @@ _chains = None
 
 
 def get_chains(
-    openai_key: str, model_main: str = "gpt-4o", model_fast: str = "gpt-4o-mini"
+    base_url: str = "http://localhost:11434",
+    model_main: str = "llama3.1",
+    model_fast: str = "llama3.1",
+    temperature: float = 0.7
 ) -> StratAssistChains:
     """Get or create chains instance"""
     global _chains
     if _chains is None:
-        _chains = StratAssistChains(openai_key, model_main, model_fast)
+        _chains = StratAssistChains(base_url, model_main, model_fast, temperature)
     return _chains

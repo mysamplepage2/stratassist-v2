@@ -13,12 +13,11 @@ class Settings(BaseSettings):
     DEBUG: bool = False
     LOG_LEVEL: str = "INFO"
 
-    # OpenAI Configuration
-    OPENAI_API_KEY: str = ""
-    OPENAI_MODEL_MAIN: str = "gpt-4o"  # Main analysis model
-    OPENAI_MODEL_FAST: str = "gpt-4o-mini"  # Fast/cheap preprocessing
-    OPENAI_TEMPERATURE: float = 0.7
-    OPENAI_MAX_TOKENS: int = 2000
+    # Ollama Configuration (local LLM, no API key needed)
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL_MAIN: str = "llama3.1"  # Main analysis model
+    OLLAMA_MODEL_FAST: str = "llama3.1"  # Fast/cheap preprocessing
+    OLLAMA_TEMPERATURE: float = 0.7
 
     # Database
     DATABASE_URL: str = "sqlite:///stratassist.db"
@@ -67,14 +66,5 @@ def get_settings() -> Settings:
 
 def validate_settings():
     """Validate all required settings are configured"""
-    settings = get_settings()
-
-    errors = []
-
-    if not settings.OPENAI_API_KEY:
-        errors.append("OPENAI_API_KEY is required")
-
-    if errors:
-        raise ValueError(f"Configuration errors:\n" + "\n".join(f"  - {e}" for e in errors))
-
+    get_settings()
     return True

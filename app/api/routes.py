@@ -151,7 +151,12 @@ def analyze_company(
         db.add(db_research)
 
         # Get LLM chains
-        chains = get_chains(settings.OPENAI_API_KEY, settings.OPENAI_MODEL_MAIN, settings.OPENAI_MODEL_FAST)
+        chains = get_chains(
+            settings.OLLAMA_BASE_URL,
+            settings.OLLAMA_MODEL_MAIN,
+            settings.OLLAMA_MODEL_FAST,
+            settings.OLLAMA_TEMPERATURE
+        )
 
         # Process research
         logger.info("Processing research...")
