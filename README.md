@@ -2,16 +2,17 @@
 
 **AI-Powered B2B Sales Intelligence Pipeline**
 
-Generate personalized sales emails in minutes using document knowledge graphs, web research, and LangChain orchestration.
+Generate personalized sales emails using document knowledge graphs, web research, and LangChain orchestration — runs entirely on your computer with a local Llama model via Ollama. No API key, no cost per run.
 
 ## Features
 
 ✨ **What It Does**
 - 📄 Parse BGCC documents → Graphify knowledge graphs
 - 🌐 Scrape web data (LinkedIn, websites, news) with Playwright
-- 🧠 Intelligent company analysis with OpenAI (smart routing)
+- 🧠 Company analysis with a local LLM (Ollama + Llama)
 - 📧 Generate personalized sales emails
 - 📊 Track all analysis in SQLite database
+- 🖥️ Web dashboard at `/ui` — no API calls needed to use it
 - 🐳 Deploy with Docker (one command)
 
 ## Tech Stack
@@ -20,35 +21,56 @@ Generate personalized sales emails in minutes using document knowledge graphs, w
 |-----------|-----------|
 | **Backend** | FastAPI + Uvicorn |
 | **LLM Orchestration** | LangChain |
-| **AI Models** | OpenAI (GPT-4o + GPT-4o-mini) |
+| **AI Models** | Ollama (local Llama, e.g. `llama3.1`) |
 | **Web Scraping** | Playwright |
 | **Document Parsing** | Graphify → graph.json |
 | **Database** | SQLite (local, no setup) |
 | **Packaging** | Docker + Docker Compose |
 
-## Quick Start
+## Quick Start (no Docker)
 
 ### 1. Prerequisites
-- Docker Desktop (https://docker.com/products/docker-desktop)
-- OpenAI API Key (https://platform.openai.com/api-keys)
+- Python 3.11+
+- [Ollama](https://ollama.com/download) — the local LLM runtime
 
-### 2. Setup (3 steps)
+### 2. Setup
 
 ```bash
 # Clone repo
-git clone https://github.com/raghavkariaya/stratassist-v2.git
+git clone https://github.com/mysamplepage2/stratassist-v2.git
 cd stratassist-v2
 
-# Copy and edit .env
-cp .env.example .env
-# Edit .env and add your OpenAI API key
+# Install Python deps
+python -m venv venv
+source venv/bin/activate   # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+playwright install
 
-# Run (that's it!)
-docker-compose up
+# Pull the local model (one-time, ~5GB)
+ollama pull llama3.1
+
+# Config (defaults already point at Ollama, no key needed)
+cp .env.example .env
+
+# Run
+python -m uvicorn app.main:app --reload
 ```
 
 ### 3. Use It
-Go to: **http://localhost:8000/docs**
+- Dashboard: **http://localhost:8000/ui**
+- API docs: **http://localhost:8000/docs**
+
+Ollama runs as a background service after install/pull — no need to start it manually. The dashboard shows a green "Ready" light once it's reachable.
+
+## Quick Start (Docker)
+
+Ollama still needs to run on your **host** machine (not inside the container) — install it from [ollama.com](https://ollama.com/download) and run `ollama pull llama3.1` first.
+
+```bash
+docker-compose up
+```
+
+The container talks to Ollama on your host via `host.docker.internal`. Then open **http://localhost:8000/ui**.
 
 ## API Endpoints
 
@@ -56,11 +78,12 @@ Go to: **http://localhost:8000/docs**
 ```bash
 GET /api/v1/health
 ```
+Also reports whether the local Ollama server is reachable (`ollama_ready`).
 
 ### Upload Document
 ```bash
 POST /api/v1/upload
-- file: PDF/DOCX/XLSX
+- file: text document (.txt/.md)
 ```
 Extracts knowledge graph → `graph.json`
 
@@ -75,6 +98,13 @@ POST /api/v1/analyze
 ```
 Returns: Market research + pain points + fit score + email
 
+### Past Analyses
+```bash
+GET /api/v1/companies
+GET /api/v1/companies/{company_id}
+```
+Browse or re-view previously generated results without re-running the pipeline.
+
 ## Pipeline Flow
 
 ```
@@ -86,11 +116,11 @@ Company Input
     ↓
 Playwright Research (web scraping)
     ↓
-LangChain Chains (orchestration)
-    ├─ Research Chain (GPT-4o-mini)
-    ├─ Pain Points Chain (GPT-4o)
-    ├─ Fit Analysis Chain (GPT-4o)
-    └─ Email Generation Chain (GPT-4o)
+LangChain Chains (orchestration, local Llama via Ollama)
+    ├─ Research Chain
+    ├─ Pain Points Chain
+    ├─ Fit Analysis Chain
+    └─ Email Generation Chain
     ↓
 SQLite Database (storage)
     ↓
@@ -102,10 +132,10 @@ Output: Email + Analysis
 Edit `.env`:
 
 ```env
-# OpenAI API
-OPENAI_API_KEY=sk-your-key
-OPENAI_MODEL_MAIN=gpt-4o
-OPENAI_MODEL_FAST=gpt-4o-mini
+# Local LLM (Ollama) - no API key needed
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_MODEL_MAIN=llama3.1
+OLLAMA_MODEL_FAST=llama3.1
 
 # Database
 DATABASE_URL=sqlite:///stratassist.db
@@ -115,88 +145,37 @@ API_PORT=8000
 DEBUG=false
 ```
 
-## Output Examples
-
-### graph.json (Knowledge Graph)
-```json
-{
-  "nodes": [
-    {"id": "entity_0", "type": "service", "label": "Strategic consulting"},
-    {"id": "entity_1", "type": "pain_point", "label": "Go-to-market challenges"}
-  ],
-  "edges": [
-    {"source": "service", "target": "pain_point", "type": "addresses"}
-  ],
-  "metadata": {
-    "total_entities": 12,
-    "total_relationships": 8
-  }
-}
-```
-
-### Analysis Response
-```json
-{
-  "company_name": "Nexaura",
-  "research": {...},
-  "pain_points": [...],
-  "fit_score": 8.2,
-  "email": {
-    "subject": "Accelerating Nexaura's Enterprise Growth",
-    "body": "Hi Team...[personalized message]..."
-  },
-  "processing_time_seconds": 45.3
-}
-```
+Swap in a smaller/faster model for `OLLAMA_MODEL_FAST` (e.g. `llama3.2:1b`) if you want quicker research passes and only need full quality for the final email.
 
 ## Project Structure
 
 ```
 stratassist-v2/
 ├── app/
-│   ├── main.py              # FastAPI app
-│   ├── config.py            # Settings
+│   ├── main.py                      # FastAPI app, mounts /ui
+│   ├── config.py                    # Settings
+│   ├── static/
+│   │   └── index.html               # Web dashboard
 │   ├── services/
-│   │   ├── llm_chains.py   # LangChain orchestration
-│   │   ├── graphify_parser.py  # Document parsing
-│   │   ├── playwright_research.py  # Web scraping
-│   │   └── content_gen.py   # Email generation
+│   │   ├── llm_chains.py            # LangChain orchestration (Ollama)
+│   │   ├── graphify_parser.py       # Document parsing
+│   │   └── playwright_research.py   # Web scraping
 │   ├── models/
-│   │   ├── database.py      # SQLAlchemy models
-│   │   └── schemas.py       # Pydantic schemas
+│   │   ├── database.py              # SQLAlchemy models
+│   │   └── schemas.py               # Pydantic schemas
 │   └── api/
-│       └── routes.py        # API endpoints
+│       └── routes.py                # API endpoints
 ├── Dockerfile
 ├── docker-compose.yml
 ├── requirements.txt
 ├── .env.example
-├── FRIEND_SETUP.md          # Setup guide for friends
-└── README.md                # This file
+└── README.md                        # This file
 ```
 
-## Development
-
-### Without Docker
+## Testing
 
 ```bash
-# Setup
-python -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-playwright install
-
-# Config
-cp .env.example .env
-# Edit .env
-
-# Run
-python -m uvicorn app.main:app --reload
-```
-
-### Testing
-
-```bash
-# Test health
+# Test health (also confirms Ollama is reachable)
 curl http://localhost:8000/api/v1/health
 
 # Test company analysis
@@ -209,89 +188,56 @@ curl -X POST http://localhost:8000/api/v1/analyze \
   }'
 ```
 
-## Cost Estimation
-
-Using OpenAI with smart routing:
-
-| Task | Cost |
-|------|------|
-| Company research + analysis | $0.02-0.05 |
-| Email generation | $0.01-0.02 |
-| **Total per company** | **~$0.03-0.07** |
-
-Free tier: $5 = ~75-150 analyses
-
-## Deployment
-
-### Local Docker
-```bash
-docker-compose up
-```
-
-### Production (Cloud)
-```bash
-# Build image
-docker build -t stratassist:latest .
-
-# Push to registry
-docker tag stratassist:latest your-registry/stratassist:latest
-docker push your-registry/stratassist:latest
-
-# Deploy to cloud (Vercel, Railway, Heroku, etc)
-```
-
-## Smart Routing
-
-StratAssist V2 uses intelligent model selection:
-
-- **Research**: GPT-4o-mini (fast, cost-effective)
-- **Analysis**: GPT-4o (better quality)
-- **Email**: GPT-4o (highest quality)
-
-Saves ~60% on API costs vs using GPT-4o everywhere.
+Analysis takes a few minutes on CPU — it's running a real LLM locally, not calling a fast hosted API.
 
 ## Privacy & Security
 
-✅ **Local First**
+✅ **Fully Local**
 - All data stored locally (SQLite)
 - Documents never leave your computer
-- Only API calls go to OpenAI
+- The LLM itself runs on your machine (Ollama) — no text is sent to any AI provider
+- Only outbound network calls are the web research step (Playwright fetching public company pages)
 
-✅ **No Account Required**
-- Just need OpenAI API key
-- No service accounts or signups
+✅ **No Account, No Cost**
+- No API key, no signup, no per-run cost
 - No tracking or analytics
 
 ## Troubleshooting
 
-### Docker won't start
+### "AI engine offline" / `ollama_ready: false`
+Ollama isn't running or the model isn't pulled. Check:
 ```bash
-docker-compose up --build
+ollama list          # is llama3.1 there?
+ollama pull llama3.1 # if not
 ```
+Ollama runs as a background service once installed — if `ollama list` fails entirely, reinstall from [ollama.com](https://ollama.com/download).
+
+### Docker container can't reach Ollama
+Ollama must run on your **host**, not in a container. Confirm `docker-compose.yml` has the `host.docker.internal` extra_hosts entry (already included) and that `ollama serve` is reachable on the host at port 11434.
 
 ### Port 8000 in use
-Edit `docker-compose.yml`:
+```bash
+python -m uvicorn app.main:app --reload --port 8001
+```
+Or for Docker, edit `docker-compose.yml`:
 ```yaml
 ports:
-  - "3000:8000"  # Use port 3000
+  - "3000:8000"
 ```
 
-### API key errors
-- Verify API key is correct
-- Check OpenAI account has credits
-- Generate new key if needed
+### Analysis is slow
+Expected on CPU — local inference is much slower than a hosted API. Use a smaller model (e.g. `llama3.2:1b`) for `OLLAMA_MODEL_FAST`, or run on a machine with a GPU Ollama can use.
 
 ## Next Steps
 
-1. **Read FRIEND_SETUP.md** for detailed setup instructions
-2. **Go to /docs** to see interactive API documentation
-3. **Upload documents** to build knowledge graphs
-4. **Analyze companies** and generate emails
-5. **Monitor costs** on OpenAI dashboard
+1. **Go to `/ui`** for the dashboard, or `/docs` for the interactive API
+2. **Upload documents** to build knowledge graphs
+3. **Analyze companies** and generate emails
+4. **Browse history** via the dashboard or `GET /api/v1/companies`
 
 ## Contributing
 
-This is a personal project built for friends. Feel free to customize and improve it!
+This is a personal project. Feel free to customize and improve it!
 
 ## License
 
@@ -300,5 +246,3 @@ Open source - use and modify freely!
 ---
 
 **Made with ❤️ by Raghav**
-
-Questions? Reach out or check FRIEND_SETUP.md for troubleshooting.
