@@ -2,9 +2,11 @@
 API routes for StratAssist V2
 """
 import logging
-import time
 import requests
-from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
+import openpyxl
+import io
+from datetime import datetime
+from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, BackgroundTasks
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 import uuid
@@ -12,8 +14,7 @@ import uuid
 from app.config import get_settings
 from app.models import schemas, database
 from app.services.graphify_parser import get_graphify_parser
-from app.services.playwright_research import research_company_sync
-from app.services.llm_chains import get_chains
+from app.services.pipeline import run_company_pipeline, build_report
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["stratassist"])
@@ -111,16 +112,29 @@ def get_company(company_id: str, db: Session = Depends(get_db)):
         .first()
     )
 
+    pain_points_text = str(insight.pain_points.get("data", "")) if insight and insight.pain_points else ""
+    fit_score = insight.fit_score if insight and insight.fit_score is not None else 0.0
+
+    report = build_report(
+        company.company_name, company.industry, company.location, company.website,
+        research.content if research else "",
+        insight.market_research if insight else "",
+        pain_points_text,
+        insight.fit_analysis if insight else "",
+        fit_score
+    )
+
     return schemas.FullAnalysisResponse(
         company_id=company.company_id,
         company_name=company.company_name,
         research={"summary": research.content if research else ""},
         pain_points=[insight.pain_points] if insight and insight.pain_points else [],
-        fit_score=insight.fit_score if insight and insight.fit_score is not None else 0.0,
+        fit_score=fit_score,
         email={
             "subject": result.email_subject if result else "",
             "body": result.email_body if result else ""
         },
+        report=report,
         processing_time_seconds=0.0,
         status="success"
     )
@@ -199,126 +213,126 @@ def analyze_company(
     db: Session = Depends(get_db)
 ):
     """Analyze company and generate personalized email"""
-    start_time = time.time()
-
     try:
-        logger.info(f"Analyzing company: {request.company_name}")
-
-        company_id = str(uuid.uuid4())
-
-        # Store company
-        db_company = database.Company(
-            company_id=company_id,
-            user_id="default_user",
-            company_name=request.company_name,
-            website=str(request.website) if request.website else None,
-            industry=request.industry,
-            location=request.location
-        )
-        db.add(db_company)
-        db.flush()
-
-        # Research company (synchronous wrapper)
-        logger.info(f"Researching {request.company_name}...")
-        research_data = research_company_sync(request.company_name)
-
-        # Store research
-        db_research = database.CompanyResearch(
-            company_id=company_id,
-            research_type="web_scrape",
-            content=str(research_data),
-            confidence_score=0.7
-        )
-        db.add(db_research)
-
-        # Get LLM chains
-        chains = get_chains(
-            settings.OLLAMA_BASE_URL,
-            settings.OLLAMA_MODEL_MAIN,
-            settings.OLLAMA_MODEL_FAST,
-            settings.OLLAMA_TEMPERATURE
-        )
-
-        # Process research
-        logger.info("Processing research...")
-        research_result = chains.process_research(
+        result = run_company_pipeline(
             request.company_name,
-            str(research_data.get("summary", ""))
+            str(request.website) if request.website else None,
+            request.industry,
+            request.location,
+            db
         )
-
-        # Analyze pain points
-        logger.info("Analyzing pain points...")
-        pain_points_result = chains.analyze_pain_points(
-            request.company_name,
-            request.industry or "Technology",
-            str(research_result),
-            "{}"  # Knowledge graph would go here
-        )
-
-        # Analyze fit
-        logger.info("Analyzing fit...")
-        fit_result = chains.analyze_fit(
-            request.company_name,
-            str(pain_points_result),
-            "{}"  # BGCC capabilities
-        )
-
-        # Generate email
-        logger.info("Generating email...")
-        email_result = chains.generate_email(
-            request.company_name,
-            "Company being analyzed",
-            str(pain_points_result),
-            "BGCC can help with strategy",
-            "Schedule a discovery call"
-        )
-
-        # Store insights
-        db_insight = database.CompanyInsight(
-            company_id=company_id,
-            market_research=str(research_result),
-            pain_points={"data": str(pain_points_result)},
-            fit_analysis=str(fit_result),
-            fit_score=7.5  # Default score
-        )
-        db.add(db_insight)
-
-        # Parse email
-        email_body = email_result.get("email", "")
-        email_subject = "Business Growth Opportunity"
-        if "SUBJECT:" in email_body:
-            parts = email_body.split("BODY:")
-            if len(parts) > 1:
-                email_subject = parts[0].replace("SUBJECT:", "").strip()
-                email_body = parts[1].strip()
-
-        # Store result
-        db_result = database.OutreachResult(
-            company_id=company_id,
-            email_subject=email_subject,
-            email_body=email_body,
-            personalization_score=0.85
-        )
-        db.add(db_result)
-        db.commit()
-
-        processing_time = time.time() - start_time
-        logger.info(f"Analysis complete: {request.company_name} ({processing_time:.2f}s)")
-
-        return schemas.FullAnalysisResponse(
-            company_id=company_id,
-            company_name=request.company_name,
-            research=research_data,
-            pain_points=[{"data": str(pain_points_result)}],
-            fit_score=7.5,
-            email={
-                "subject": email_subject,
-                "body": email_body
-            },
-            processing_time_seconds=processing_time,
-            status="success"
-        )
-
+        return schemas.FullAnalysisResponse(**result)
     except Exception as e:
         logger.error(f"Analysis error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
+
+
+def _parse_batch_sheet(content: bytes) -> list[dict]:
+    """Reads an uploaded .xlsx into a list of row dicts. First row must be headers
+    and must include a 'company_name' column; website/industry/location are optional."""
+    wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True)
+    ws = wb.active
+    rows = list(ws.iter_rows(values_only=True))
+    if not rows:
+        raise ValueError("Spreadsheet is empty")
+
+    headers = [str(h).strip().lower() if h else "" for h in rows[0]]
+    if "company_name" not in headers:
+        raise ValueError("Spreadsheet must have a 'company_name' column")
+
+    out = []
+    for row in rows[1:]:
+        record = dict(zip(headers, row))
+        name = record.get("company_name")
+        if not name or not str(name).strip():
+            continue
+        out.append({
+            "company_name": str(name).strip(),
+            "website": str(record["website"]).strip() if record.get("website") else None,
+            "industry": str(record["industry"]).strip() if record.get("industry") else None,
+            "location": str(record["location"]).strip() if record.get("location") else None,
+        })
+    return out
+
+
+def _run_batch_job(job_id: str, rows: list[dict]):
+    """Runs in the background: works through every row sequentially, updating
+    the BatchJob row after each one so progress is visible while it runs."""
+    engine = database.init_db(settings.DATABASE_URL)
+    SessionLocal = database.get_session_factory(engine)
+    db = SessionLocal()
+    try:
+        for row in rows:
+            job = db.query(database.BatchJob).filter(database.BatchJob.job_id == job_id).first()
+            job.current_company = row["company_name"]
+            db.commit()
+
+            try:
+                run_company_pipeline(row["company_name"], row["website"], row["industry"], row["location"], db)
+                job.completed += 1
+            except Exception as e:
+                logger.error(f"Batch row failed for {row['company_name']}: {e}")
+                db.rollback()
+                job.failed += 1
+
+            db.commit()
+
+        job = db.query(database.BatchJob).filter(database.BatchJob.job_id == job_id).first()
+        job.status = "completed"
+        job.current_company = None
+        job.finished_at = datetime.utcnow()
+        db.commit()
+    finally:
+        db.close()
+
+
+@router.post("/batch-analyze", response_model=schemas.BatchJobResponse)
+async def batch_analyze(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db)
+):
+    """Upload a spreadsheet of companies (column: company_name, optional: website/industry/location)
+    and process all of them one by one in the background - safe to kick off and leave running overnight."""
+    content = await file.read()
+    try:
+        rows = _parse_batch_sheet(content)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    if not rows:
+        raise HTTPException(status_code=400, detail="No valid rows found (need a 'company_name' column with values)")
+
+    job = database.BatchJob(total=len(rows), status="running")
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+
+    background_tasks.add_task(_run_batch_job, job.job_id, rows)
+
+    return schemas.BatchJobResponse(
+        job_id=job.job_id,
+        status=job.status,
+        total=job.total,
+        completed=job.completed,
+        failed=job.failed,
+        current_company=job.current_company,
+        created_at=job.created_at,
+        finished_at=job.finished_at
+    )
+
+
+@router.get("/batch-jobs", response_model=list[schemas.BatchJobResponse])
+def list_batch_jobs(db: Session = Depends(get_db)):
+    """Recent batch runs, most recent first"""
+    jobs = db.query(database.BatchJob).order_by(desc(database.BatchJob.created_at)).limit(20).all()
+    return jobs
+
+
+@router.get("/batch-jobs/{job_id}", response_model=schemas.BatchJobResponse)
+def get_batch_job(job_id: str, db: Session = Depends(get_db)):
+    """Progress of one batch run - poll this while it works through the sheet"""
+    job = db.query(database.BatchJob).filter(database.BatchJob.job_id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Batch job not found")
+    return job

@@ -206,13 +206,33 @@
       <div id="emailBody"></div>
     </div>
 
+    <label>Company report</label>
+    <pre id="report"></pre>
+
     <details style="margin-top:16px;">
-      <summary style="cursor:pointer; color: var(--muted); font-size:12px;">Show the details behind this (pain points & research notes)</summary>
+      <summary style="cursor:pointer; color: var(--muted); font-size:12px;">Show the raw details behind this (pain points & research notes)</summary>
       <label>Pain points identified</label>
       <pre id="painPoints"></pre>
       <label>Research notes</label>
       <pre id="research"></pre>
     </details>
+  </section>
+
+  <section class="panel">
+    <h2><span class="step-num">3</span>Run a whole list overnight <span style="color:var(--muted); font-weight:400; font-size:12px; margin-left:6px;">(optional)</span></h2>
+    <p class="help">Upload a spreadsheet (.xlsx) with a <code>company_name</code> column (optional: <code>website</code>, <code>industry</code>, <code>location</code>). It processes every row one by one in the background — leave the server running and check back later.</p>
+    <input type="file" id="batchFile" accept=".xlsx">
+    <button id="batchBtn">Start batch run</button>
+    <div id="batchStatus" class="status"></div>
+    <div id="batchProgress" class="hidden" style="margin-top:14px;">
+      <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin-bottom:6px;">
+        <span id="batchProgressLabel"></span>
+        <span id="batchProgressCount"></span>
+      </div>
+      <div style="background:#0f1115; border:1px solid var(--border); border-radius:999px; height:8px; overflow:hidden;">
+        <div id="batchProgressBar" style="background:var(--accent); height:100%; width:0%;"></div>
+      </div>
+    </div>
   </section>
 
   <section class="panel">
@@ -235,6 +255,7 @@ function showResult(data) {
   document.getElementById("fitScore").textContent = data.fit_score;
   document.getElementById("emailSubject").textContent = data.email.subject;
   document.getElementById("emailBody").textContent = data.email.body;
+  document.getElementById("report").textContent = data.report || "No report available.";
   document.getElementById("painPoints").textContent = JSON.stringify(data.pain_points, null, 2);
   document.getElementById("research").textContent = JSON.stringify(data.research, null, 2);
   document.getElementById("resultPanel").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -352,8 +373,81 @@ document.getElementById("analyzeBtn").addEventListener("click", async () => {
   }
 });
 
+let batchPollTimer = null;
+
+function renderBatchProgress(job) {
+  const wrap = document.getElementById("batchProgress");
+  const label = document.getElementById("batchProgressLabel");
+  const count = document.getElementById("batchProgressCount");
+  const bar = document.getElementById("batchProgressBar");
+
+  wrap.classList.remove("hidden");
+  const done = job.completed + job.failed;
+  const pct = job.total ? Math.round((done / job.total) * 100) : 0;
+  bar.style.width = `${pct}%`;
+  count.textContent = `${done}/${job.total}${job.failed ? ` (${job.failed} failed)` : ""}`;
+
+  if (job.status === "completed") {
+    label.textContent = "Batch run finished";
+    if (batchPollTimer) { clearInterval(batchPollTimer); batchPollTimer = null; }
+    loadHistory();
+  } else {
+    label.textContent = job.current_company ? `Working on: ${job.current_company}` : "Working...";
+  }
+}
+
+async function pollBatchJob(jobId) {
+  try {
+    const res = await fetch(`${API}/batch-jobs/${jobId}`);
+    if (res.ok) renderBatchProgress(await res.json());
+  } catch (e) { /* keep trying on next tick */ }
+}
+
+document.getElementById("batchBtn").addEventListener("click", async () => {
+  const fileInput = document.getElementById("batchFile");
+  const statusEl = document.getElementById("batchStatus");
+  const btn = document.getElementById("batchBtn");
+  if (!fileInput.files.length) {
+    setStatus(statusEl, "Choose a .xlsx file first.", false);
+    return;
+  }
+  const form = new FormData();
+  form.append("file", fileInput.files[0]);
+
+  btn.disabled = true;
+  setStatus(statusEl, "Uploading and starting batch run...", true);
+  try {
+    const res = await fetch(`${API}/batch-analyze`, { method: "POST", body: form });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Batch upload failed");
+
+    setStatus(statusEl, `Started — ${data.total} companies queued. Safe to leave this running.`, true);
+    renderBatchProgress(data);
+    if (batchPollTimer) clearInterval(batchPollTimer);
+    batchPollTimer = setInterval(() => pollBatchJob(data.job_id), 5000);
+  } catch (e) {
+    setStatus(statusEl, e.message, false);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function resumeActiveBatchJob() {
+  try {
+    const res = await fetch(`${API}/batch-jobs`);
+    const jobs = await res.json();
+    const active = jobs.find(j => j.status === "running");
+    if (active) {
+      setStatus(document.getElementById("batchStatus"), "Resuming progress for a batch run already in flight...", true);
+      renderBatchProgress(active);
+      batchPollTimer = setInterval(() => pollBatchJob(active.job_id), 5000);
+    }
+  } catch (e) { /* no history yet, nothing to resume */ }
+}
+
 checkHealth();
 loadHistory();
+resumeActiveBatchJob();
 setInterval(checkHealth, 15000);
 </script>
 </body>

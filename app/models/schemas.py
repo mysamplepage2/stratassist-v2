@@ -76,9 +76,25 @@ class FullAnalysisResponse(BaseModel):
     pain_points: List[Dict[str, Any]]
     fit_score: float
     email: Dict[str, str]
+    report: str = ""
     graph_data: Optional[Dict[str, Any]] = None
     processing_time_seconds: float
     status: str = "success"
+
+
+class BatchJobResponse(BaseModel):
+    """Status of an overnight batch run"""
+    job_id: str
+    status: str  # running, completed
+    total: int
+    completed: int
+    failed: int
+    current_company: Optional[str] = None
+    created_at: datetime
+    finished_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
 
 
 class HealthCheckResponse(BaseModel):

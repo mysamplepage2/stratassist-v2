@@ -120,6 +120,20 @@ class OutreachResult(Base):
     company = relationship("Company", back_populates="results")
 
 
+class BatchJob(Base):
+    """Overnight batch run: an uploaded spreadsheet of companies processed one by one"""
+    __tablename__ = "batch_jobs"
+
+    job_id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    status = Column(String(50), default="running")  # running, completed
+    total = Column(Integer, default=0)
+    completed = Column(Integer, default=0)
+    failed = Column(Integer, default=0)
+    current_company = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    finished_at = Column(DateTime, nullable=True)
+
+
 def init_db(database_url: str):
     """Initialize database"""
     if "sqlite" in database_url:
