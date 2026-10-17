@@ -90,7 +90,7 @@
   .panel h2 { margin-top: 0; font-size: 15px; display: flex; align-items: center; }
   .panel .help { color: var(--muted); font-size: 12px; margin: 0 0 14px 30px; }
   label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
-  input[type=text], input[type=url], input[type=file] {
+  input[type=text], input[type=url], input[type=file], textarea {
     width: 100%;
     padding: 8px 10px;
     background: #0f1115;
@@ -98,7 +98,9 @@
     border-radius: 6px;
     color: var(--text);
     font-size: 13px;
+    font-family: inherit;
   }
+  textarea { resize: vertical; min-height: 52px; }
   button {
     margin-top: 16px;
     padding: 9px 16px;
@@ -110,6 +112,7 @@
     cursor: pointer;
   }
   button.secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
+  button.small { padding: 5px 10px; margin-top: 0; font-size: 12px; }
   button:disabled { opacity: 0.5; cursor: not-allowed; }
   .status { font-size: 12px; margin-top: 10px; }
   .status.ok { color: var(--success); }
@@ -135,7 +138,9 @@
     margin-top: 8px;
   }
   .email-box .subject { font-weight: 600; margin-bottom: 8px; }
+  .fit-score-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
   .fit-score { font-size: 28px; font-weight: 700; color: var(--accent); }
+  .scored-against { color: var(--muted); font-size: 12px; }
   .hidden { display: none; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
@@ -152,6 +157,39 @@
     background: rgba(91,140,255,0.15);
     color: var(--accent);
   }
+  .link-btn {
+    background: none; border: none; color: var(--accent); cursor: pointer;
+    font-size: 12px; padding: 0; margin: 0; text-decoration: underline;
+  }
+  .step-log {
+    list-style: none;
+    margin: 10px 0 0;
+    padding: 0;
+    font-size: 12px;
+    color: var(--muted);
+    max-height: 140px;
+    overflow-y: auto;
+  }
+  .step-log li { padding: 3px 0; border-bottom: 1px dashed var(--border); }
+  .step-log li:last-child { color: var(--text); font-weight: 600; border-bottom: none; }
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.6);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 100; padding: 20px;
+  }
+  .modal-overlay.hidden { display: none; }
+  .modal {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 20px; max-width: 760px; width: 100%; max-height: 85vh; overflow: auto;
+  }
+  .modal h2 { margin-top: 0; }
+  .sheet-table input {
+    width: 100%; background: transparent; border: none; color: var(--text);
+    font-size: 13px; padding: 4px;
+  }
+  .sheet-table input:focus { outline: 1px solid var(--accent); border-radius: 4px; }
+  .sheet-table td { padding: 2px 4px; }
+  .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
 </style>
 </head>
 <body>
@@ -174,7 +212,7 @@
   <div class="steps">
     <section class="panel">
       <h2><span class="step-num">1</span>Teach it about your company <span style="color:var(--muted); font-weight:400; font-size:12px; margin-left:6px;">(optional)</span></h2>
-      <p class="help">Upload a document describing what you offer, so emails can reference it. Skip this if you just want to try it out.</p>
+      <p class="help">Upload a document describing what you offer. The fit score and email are generated against this doc — skip it and scoring falls back to a generic rubric.</p>
       <input type="file" id="file" accept=".txt,.md">
       <button id="uploadBtn">Upload</button>
       <div id="uploadStatus" class="status"></div>
@@ -191,14 +229,31 @@
       <input type="text" id="industry" placeholder="Manufacturing">
       <label for="location">Location</label>
       <input type="text" id="location" placeholder="Austin, TX">
+      <label for="guidance">Additional guidance <span style="font-weight:400;">(optional — steers the research, e.g. "focus on hiring pain points")</span></label>
+      <textarea id="guidance" placeholder="Anything specific you want it to focus on or avoid..."></textarea>
       <button id="analyzeBtn">Research & write email</button>
       <div id="analyzeStatus" class="status"></div>
     </section>
   </div>
 
+  <section class="panel hidden" id="progressPanel">
+    <h2 id="progressTitle">Working...</h2>
+    <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin-bottom:6px;">
+      <span id="progressLabel"></span>
+      <span id="progressCount"></span>
+    </div>
+    <div style="background:#0f1115; border:1px solid var(--border); border-radius:999px; height:8px; overflow:hidden;">
+      <div id="progressBar" style="background:var(--accent); height:100%; width:0%; transition:width .3s;"></div>
+    </div>
+    <ul class="step-log" id="stepLog"></ul>
+  </section>
+
   <section class="panel result hidden" id="resultPanel">
     <h2>Result</h2>
-    <div>How good a fit: <span class="fit-score" id="fitScore">-</span>/10</div>
+    <div class="fit-score-row">
+      <div>How good a fit: <span class="fit-score" id="fitScore">-</span>/10</div>
+      <span class="scored-against" id="scoredAgainst"></span>
+    </div>
 
     <label>Ready-to-send email</label>
     <div class="email-box">
@@ -206,7 +261,10 @@
       <div id="emailBody"></div>
     </div>
 
-    <label>Company report</label>
+    <label style="display:flex; align-items:center; justify-content:space-between;">
+      <span>Company report</span>
+      <button class="link-btn" id="downloadReportBtn">Download .md</button>
+    </label>
     <pre id="report"></pre>
 
     <details style="margin-top:16px;">
@@ -220,19 +278,15 @@
 
   <section class="panel">
     <h2><span class="step-num">3</span>Run a whole list overnight <span style="color:var(--muted); font-weight:400; font-size:12px; margin-left:6px;">(optional)</span></h2>
-    <p class="help">Upload a spreadsheet (.xlsx) with a <code>company_name</code> column (optional: <code>website</code>, <code>industry</code>, <code>location</code>). It processes every row one by one in the background — leave the server running and check back later.</p>
+    <p class="help">Upload a spreadsheet (.xlsx) or fill in the sheet directly. Processes every row one by one in the background — leave the server running and check back later.</p>
     <input type="file" id="batchFile" accept=".xlsx">
-    <button id="batchBtn">Start batch run</button>
-    <div id="batchStatus" class="status"></div>
-    <div id="batchProgress" class="hidden" style="margin-top:14px;">
-      <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin-bottom:6px;">
-        <span id="batchProgressLabel"></span>
-        <span id="batchProgressCount"></span>
-      </div>
-      <div style="background:#0f1115; border:1px solid var(--border); border-radius:999px; height:8px; overflow:hidden;">
-        <div id="batchProgressBar" style="background:var(--accent); height:100%; width:0%;"></div>
-      </div>
+    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+      <button id="batchBtn">Upload & start</button>
+      <button class="secondary" id="openSheetBtn" type="button">Open company sheet instead</button>
     </div>
+    <label for="batchGuidance">Additional guidance <span style="font-weight:400;">(optional, applies to every company in this run)</span></label>
+    <textarea id="batchGuidance" placeholder="Anything specific you want it to focus on or avoid..."></textarea>
+    <div id="batchStatus" class="status"></div>
   </section>
 
   <section class="panel">
@@ -241,6 +295,23 @@
   </section>
 
 </main>
+
+<div class="modal-overlay hidden" id="sheetModal">
+  <div class="modal">
+    <h2>Company sheet</h2>
+    <p class="help" style="margin-left:0;">Type company details directly, or paste a block copied from Excel/Sheets (it'll fill the grid starting at the cell you click).</p>
+    <table class="sheet-table">
+      <thead><tr><th>Company name *</th><th>Website</th><th>Industry</th><th>Location</th><th></th></tr></thead>
+      <tbody id="sheetBody"></tbody>
+    </table>
+    <button class="secondary small" id="addRowBtn" type="button" style="margin-top:10px;">+ Add row</button>
+    <div class="modal-actions">
+      <button class="secondary" id="sheetCancelBtn" type="button">Cancel</button>
+      <button id="sheetSubmitBtn" type="button">Start batch run</button>
+    </div>
+    <div id="sheetStatus" class="status"></div>
+  </div>
+</div>
 
 <script>
 const API = "/api/v1";
@@ -253,11 +324,15 @@ function setStatus(el, message, ok) {
 function showResult(data) {
   document.getElementById("resultPanel").classList.remove("hidden");
   document.getElementById("fitScore").textContent = data.fit_score;
+  document.getElementById("scoredAgainst").textContent = data.scored_against ? `Scored against: ${data.scored_against}` : "";
   document.getElementById("emailSubject").textContent = data.email.subject;
   document.getElementById("emailBody").textContent = data.email.body;
   document.getElementById("report").textContent = data.report || "No report available.";
   document.getElementById("painPoints").textContent = JSON.stringify(data.pain_points, null, 2);
   document.getElementById("research").textContent = JSON.stringify(data.research, null, 2);
+  document.getElementById("downloadReportBtn").onclick = () => {
+    window.location.href = `${API}/companies/${data.company_id}/report`;
+  };
   document.getElementById("resultPanel").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -293,21 +368,28 @@ async function loadHistory() {
       return;
     }
     const rows = items.map(item => `
-      <tr class="clickable" data-id="${item.company_id}">
-        <td>${item.company_name}</td>
+      <tr>
+        <td class="clickable" data-id="${item.company_id}">${item.company_name}</td>
         <td>${item.industry || "-"}</td>
         <td>${item.fit_score != null ? `<span class="score-badge">${item.fit_score}/10</span>` : "-"}</td>
         <td>${new Date(item.created_at).toLocaleString()}</td>
+        <td><button class="link-btn" data-report="${item.company_id}">.md</button></td>
       </tr>`).join("");
     wrap.innerHTML = `
       <table>
-        <thead><tr><th>Company</th><th>Industry</th><th>Fit</th><th>When</th></tr></thead>
+        <thead><tr><th>Company</th><th>Industry</th><th>Fit</th><th>When</th><th>Report</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>`;
-    wrap.querySelectorAll("tr.clickable").forEach(row => {
-      row.addEventListener("click", async () => {
-        const res = await fetch(`${API}/companies/${row.dataset.id}`);
+    wrap.querySelectorAll("td.clickable").forEach(cell => {
+      cell.addEventListener("click", async () => {
+        const res = await fetch(`${API}/companies/${cell.dataset.id}`);
         if (res.ok) showResult(await res.json());
+      });
+    });
+    wrap.querySelectorAll("button[data-report]").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        window.location.href = `${API}/companies/${btn.dataset.report}/report`;
       });
     });
   } catch (e) {
@@ -336,6 +418,68 @@ document.getElementById("uploadBtn").addEventListener("click", async () => {
   }
 });
 
+// ---- Live job progress (shared by single analyze + batch runs) ----
+
+let jobPollTimer = null;
+let jobOnComplete = null;
+let lastStepShown = null;
+
+function resetProgressPanel(title) {
+  document.getElementById("progressPanel").classList.remove("hidden");
+  document.getElementById("progressTitle").textContent = title;
+  document.getElementById("progressBar").style.width = "0%";
+  document.getElementById("progressCount").textContent = "";
+  document.getElementById("progressLabel").textContent = "Starting...";
+  document.getElementById("stepLog").innerHTML = "";
+  lastStepShown = null;
+}
+
+function renderJobProgress(job) {
+  const done = job.completed + job.failed;
+  const pct = job.total ? Math.round((done / job.total) * 100) : 0;
+  document.getElementById("progressBar").style.width = `${pct}%`;
+  document.getElementById("progressCount").textContent = `${done}/${job.total}${job.failed ? ` (${job.failed} failed)` : ""}`;
+
+  const label = job.current_company
+    ? `${job.current_company}${job.current_step ? " — " + job.current_step : ""}`
+    : (job.status === "completed" ? "Done" : "Working...");
+  document.getElementById("progressLabel").textContent = label;
+
+  if (label !== lastStepShown) {
+    lastStepShown = label;
+    const li = document.createElement("li");
+    li.textContent = label;
+    const log = document.getElementById("stepLog");
+    log.appendChild(li);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  if (job.status !== "running") {
+    if (jobPollTimer) { clearInterval(jobPollTimer); jobPollTimer = null; }
+    document.getElementById("progressTitle").textContent = job.status === "completed" ? "Finished" : "Failed";
+    if (jobOnComplete) jobOnComplete(job);
+  }
+}
+
+async function pollJob(jobId) {
+  try {
+    const res = await fetch(`${API}/batch-jobs/${jobId}`);
+    if (res.ok) renderJobProgress(await res.json());
+  } catch (e) { /* keep trying on next tick */ }
+}
+
+function startJobPolling(job, title, onComplete) {
+  resetProgressPanel(title);
+  jobOnComplete = onComplete;
+  renderJobProgress(job);
+  if (jobPollTimer) clearInterval(jobPollTimer);
+  if (job.status === "running") {
+    jobPollTimer = setInterval(() => pollJob(job.job_id), 3000);
+  }
+}
+
+// ---- Single company analyze ----
+
 document.getElementById("analyzeBtn").addEventListener("click", async () => {
   const statusEl = document.getElementById("analyzeStatus");
   const btn = document.getElementById("analyzeBtn");
@@ -350,10 +494,11 @@ document.getElementById("analyzeBtn").addEventListener("click", async () => {
     website: document.getElementById("website").value.trim() || null,
     industry: document.getElementById("industry").value.trim() || null,
     location: document.getElementById("location").value.trim() || null,
+    guidance: document.getElementById("guidance").value.trim() || null,
   };
 
   btn.disabled = true;
-  setStatus(statusEl, "Working on it — this runs on your computer and can take a few minutes...", true);
+  setStatus(statusEl, "Started — watch progress below.", true);
   try {
     const res = await fetch(`${API}/analyze`, {
       method: "POST",
@@ -361,47 +506,28 @@ document.getElementById("analyzeBtn").addEventListener("click", async () => {
       body: JSON.stringify(payload),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Analysis failed");
+    if (!res.ok) throw new Error(data.detail || "Could not start analysis");
 
-    setStatus(statusEl, `Done in ${data.processing_time_seconds.toFixed(0)}s`, true);
-    showResult(data);
-    loadHistory();
+    startJobPolling(data, `Researching ${companyName}`, async (job) => {
+      btn.disabled = false;
+      if (job.status === "completed" && job.company_ids && job.company_ids.length) {
+        const res2 = await fetch(`${API}/companies/${job.company_ids[0]}`);
+        if (res2.ok) {
+          setStatus(statusEl, "Done.", true);
+          showResult(await res2.json());
+        }
+      } else {
+        setStatus(statusEl, "Analysis failed — see server logs.", false);
+      }
+      loadHistory();
+    });
   } catch (e) {
     setStatus(statusEl, e.message, false);
-  } finally {
     btn.disabled = false;
   }
 });
 
-let batchPollTimer = null;
-
-function renderBatchProgress(job) {
-  const wrap = document.getElementById("batchProgress");
-  const label = document.getElementById("batchProgressLabel");
-  const count = document.getElementById("batchProgressCount");
-  const bar = document.getElementById("batchProgressBar");
-
-  wrap.classList.remove("hidden");
-  const done = job.completed + job.failed;
-  const pct = job.total ? Math.round((done / job.total) * 100) : 0;
-  bar.style.width = `${pct}%`;
-  count.textContent = `${done}/${job.total}${job.failed ? ` (${job.failed} failed)` : ""}`;
-
-  if (job.status === "completed") {
-    label.textContent = "Batch run finished";
-    if (batchPollTimer) { clearInterval(batchPollTimer); batchPollTimer = null; }
-    loadHistory();
-  } else {
-    label.textContent = job.current_company ? `Working on: ${job.current_company}` : "Working...";
-  }
-}
-
-async function pollBatchJob(jobId) {
-  try {
-    const res = await fetch(`${API}/batch-jobs/${jobId}`);
-    if (res.ok) renderBatchProgress(await res.json());
-  } catch (e) { /* keep trying on next tick */ }
-}
+// ---- Batch (.xlsx upload) ----
 
 document.getElementById("batchBtn").addEventListener("click", async () => {
   const fileInput = document.getElementById("batchFile");
@@ -413,6 +539,8 @@ document.getElementById("batchBtn").addEventListener("click", async () => {
   }
   const form = new FormData();
   form.append("file", fileInput.files[0]);
+  const guidance = document.getElementById("batchGuidance").value.trim();
+  if (guidance) form.append("guidance", guidance);
 
   btn.disabled = true;
   setStatus(statusEl, "Uploading and starting batch run...", true);
@@ -422,9 +550,7 @@ document.getElementById("batchBtn").addEventListener("click", async () => {
     if (!res.ok) throw new Error(data.detail || "Batch upload failed");
 
     setStatus(statusEl, `Started — ${data.total} companies queued. Safe to leave this running.`, true);
-    renderBatchProgress(data);
-    if (batchPollTimer) clearInterval(batchPollTimer);
-    batchPollTimer = setInterval(() => pollBatchJob(data.job_id), 5000);
+    startJobPolling(data, "Batch run", () => loadHistory());
   } catch (e) {
     setStatus(statusEl, e.message, false);
   } finally {
@@ -432,22 +558,117 @@ document.getElementById("batchBtn").addEventListener("click", async () => {
   }
 });
 
-async function resumeActiveBatchJob() {
+async function resumeActiveJob() {
   try {
     const res = await fetch(`${API}/batch-jobs`);
     const jobs = await res.json();
     const active = jobs.find(j => j.status === "running");
     if (active) {
-      setStatus(document.getElementById("batchStatus"), "Resuming progress for a batch run already in flight...", true);
-      renderBatchProgress(active);
-      batchPollTimer = setInterval(() => pollBatchJob(active.job_id), 5000);
+      const title = active.total === 1 ? "Resuming research..." : "Resuming batch run...";
+      startJobPolling(active, title, async (job) => {
+        if (job.total === 1 && job.status === "completed" && job.company_ids && job.company_ids.length) {
+          const res2 = await fetch(`${API}/companies/${job.company_ids[0]}`);
+          if (res2.ok) showResult(await res2.json());
+        }
+        loadHistory();
+      });
     }
   } catch (e) { /* no history yet, nothing to resume */ }
 }
 
+// ---- Company sheet popup (editable grid with Excel-style paste) ----
+
+const SHEET_COLS = ["company_name", "website", "industry", "location"];
+
+function sheetAddRow() {
+  const tbody = document.getElementById("sheetBody");
+  const tr = document.createElement("tr");
+  tr.innerHTML = SHEET_COLS.map((col, i) => `<td><input type="text" data-col="${i}"></td>`).join("") +
+    `<td><button class="link-btn" type="button" data-remove>remove</button></td>`;
+  tr.querySelector("[data-remove]").addEventListener("click", () => tr.remove());
+  tbody.appendChild(tr);
+  return tr;
+}
+
+function openSheetModal() {
+  const tbody = document.getElementById("sheetBody");
+  tbody.innerHTML = "";
+  for (let i = 0; i < 6; i++) sheetAddRow();
+  document.getElementById("sheetStatus").textContent = "";
+  document.getElementById("sheetModal").classList.remove("hidden");
+}
+
+document.getElementById("openSheetBtn").addEventListener("click", openSheetModal);
+document.getElementById("sheetCancelBtn").addEventListener("click", () => {
+  document.getElementById("sheetModal").classList.add("hidden");
+});
+document.getElementById("addRowBtn").addEventListener("click", () => sheetAddRow());
+
+// Paste a block copied from Excel/Sheets: fill cells starting at the focused one.
+document.getElementById("sheetBody").addEventListener("paste", (e) => {
+  const target = e.target;
+  if (target.tagName !== "INPUT") return;
+  const text = (e.clipboardData || window.clipboardData).getData("text");
+  if (!text.includes("\t") && !text.includes("\n")) return; // plain single value, let default paste happen
+
+  e.preventDefault();
+  const startRow = target.closest("tr");
+  const startCol = parseInt(target.dataset.col, 10);
+  let rows = Array.from(document.getElementById("sheetBody").children);
+  let rowIndex = rows.indexOf(startRow);
+
+  const lines = text.split(/\r\n|\n|\r/).filter((l, i, arr) => !(i === arr.length - 1 && l === ""));
+  lines.forEach((line, li) => {
+    const cells = line.split("\t");
+    let tr = rows[rowIndex + li];
+    if (!tr) tr = sheetAddRow();
+    rows = Array.from(document.getElementById("sheetBody").children);
+    cells.forEach((val, ci) => {
+      const col = startCol + ci;
+      if (col >= SHEET_COLS.length) return;
+      const input = tr.querySelector(`input[data-col="${col}"]`);
+      if (input) input.value = val.trim();
+    });
+  });
+});
+
+document.getElementById("sheetSubmitBtn").addEventListener("click", async () => {
+  const statusEl = document.getElementById("sheetStatus");
+  const rows = [];
+  document.getElementById("sheetBody").querySelectorAll("tr").forEach(tr => {
+    const row = {};
+    SHEET_COLS.forEach((col, i) => {
+      row[col] = tr.querySelector(`input[data-col="${i}"]`).value.trim() || null;
+    });
+    if (row.company_name) rows.push(row);
+  });
+  if (!rows.length) {
+    setStatus(statusEl, "Enter at least one company name.", false);
+    return;
+  }
+
+  const guidance = document.getElementById("batchGuidance").value.trim() || null;
+  setStatus(statusEl, "Starting batch run...", true);
+  try {
+    const res = await fetch(`${API}/batch-analyze-rows`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rows, guidance }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Could not start batch run");
+
+    document.getElementById("sheetModal").classList.add("hidden");
+    setStatus(document.getElementById("batchStatus"), `Started — ${data.total} companies queued. Safe to leave this running.`, true);
+    startJobPolling(data, "Batch run", () => loadHistory());
+  } catch (e) {
+    setStatus(statusEl, e.message, false);
+  }
+});
+
 checkHealth();
 loadHistory();
-resumeActiveBatchJob();
+resumeActiveJob();
 setInterval(checkHealth, 15000);
 </script>
 </body>

@@ -1,7 +1,7 @@
 """
 SQLAlchemy database models for StratAssist V2
 """
-from sqlalchemy import create_engine, Column, String, Integer, DateTime, Text, Float, JSON, ForeignKey, Boolean
+from sqlalchemy import create_engine, Column, String, Integer, DateTime, Text, Float, JSON, ForeignKey, Boolean, event
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship, sessionmaker
 from datetime import datetime
@@ -125,11 +125,13 @@ class BatchJob(Base):
     __tablename__ = "batch_jobs"
 
     job_id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    status = Column(String(50), default="running")  # running, completed
+    status = Column(String(50), default="running")  # running, completed, failed
     total = Column(Integer, default=0)
     completed = Column(Integer, default=0)
     failed = Column(Integer, default=0)
     current_company = Column(String(255), nullable=True)
+    current_step = Column(String(255), nullable=True)
+    company_ids = Column(JSON, default=list)  # company_id of each row processed, in order
     created_at = Column(DateTime, default=datetime.utcnow)
     finished_at = Column(DateTime, nullable=True)
 
@@ -140,12 +142,31 @@ def init_db(database_url: str):
         engine = create_engine(
             database_url,
             echo=False,
-            connect_args={"check_same_thread": False}
+            connect_args={"check_same_thread": False, "timeout": 30}
         )
+
+        @event.listens_for(engine, "connect")
+        def _set_sqlite_pragma(dbapi_connection, connection_record):
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA busy_timeout=30000")
+            cursor.close()
     else:
         engine = create_engine(database_url, echo=False)
 
     Base.metadata.create_all(bind=engine)
+
+    # ponytail: ad-hoc migration for columns added after the table already existed on
+    # disk - create_all only creates missing tables, not missing columns on old ones.
+    if "sqlite" in database_url:
+        with engine.connect() as conn:
+            cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(batch_jobs)")}
+            if "current_step" not in cols:
+                conn.exec_driver_sql("ALTER TABLE batch_jobs ADD COLUMN current_step VARCHAR(255)")
+            if "company_ids" not in cols:
+                conn.exec_driver_sql("ALTER TABLE batch_jobs ADD COLUMN company_ids JSON DEFAULT '[]'")
+            conn.commit()
+
     return engine
 
 

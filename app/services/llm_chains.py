@@ -82,19 +82,16 @@ Format as JSON with array of pain points."""
         )
 
         # Chain 3: Fit Analysis
-        fit_template = """Analyze the fit between BGCC and a target company:
+        fit_template = """Score how good a fit this target company is for BGCC (or for whatever
+company/offering is described below - if none is given, judge against general B2B criteria:
+industry relevance, company size/budget signals, and how severe the pain points are).
 
 Company: {company_name}
 Pain Points: {pain_points}
-BGCC Capabilities: {bgcc_capabilities}
+What we offer (BGCC capabilities, or general criteria if nothing was uploaded): {bgcc_capabilities}
 
-Provide:
-1. Fit score (1-10)
-2. Top 3 reasons for fit
-3. Potential engagement areas
-4. Estimated value proposition
-
-Format as structured JSON."""
+Respond with ONLY strict JSON, no other text, in exactly this shape:
+{{"fit_score": <integer 1-10>, "reasons": ["reason 1", "reason 2", "reason 3"], "engagement_areas": ["area 1", "area 2"], "value_proposition": "one sentence"}}"""
 
         self.fit_prompt = PromptTemplate(
             input_variables=["company_name", "pain_points", "bgcc_capabilities"],

@@ -2,11 +2,14 @@
 API routes for StratAssist V2
 """
 import logging
+import re
 import requests
 import openpyxl
 import io
 from datetime import datetime
-from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, BackgroundTasks
+from typing import Optional
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends, BackgroundTasks
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 import uuid
@@ -14,7 +17,7 @@ import uuid
 from app.config import get_settings
 from app.models import schemas, database
 from app.services.graphify_parser import get_graphify_parser
-from app.services.pipeline import run_company_pipeline, build_report
+from app.services.pipeline import run_company_pipeline, build_report, get_latest_company_profile
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["stratassist"])
@@ -114,6 +117,7 @@ def get_company(company_id: str, db: Session = Depends(get_db)):
 
     pain_points_text = str(insight.pain_points.get("data", "")) if insight and insight.pain_points else ""
     fit_score = insight.fit_score if insight and insight.fit_score is not None else 0.0
+    _, scored_against = get_latest_company_profile(db)
 
     report = build_report(
         company.company_name, company.industry, company.location, company.website,
@@ -121,7 +125,8 @@ def get_company(company_id: str, db: Session = Depends(get_db)):
         insight.market_research if insight else "",
         pain_points_text,
         insight.fit_analysis if insight else "",
-        fit_score
+        fit_score,
+        scored_against
     )
 
     return schemas.FullAnalysisResponse(
@@ -135,8 +140,21 @@ def get_company(company_id: str, db: Session = Depends(get_db)):
             "body": result.email_body if result else ""
         },
         report=report,
+        scored_against=scored_against,
         processing_time_seconds=0.0,
         status="success"
+    )
+
+
+@router.get("/companies/{company_id}/report")
+def download_company_report(company_id: str, db: Session = Depends(get_db)):
+    """The company report as a downloadable Markdown file"""
+    full = get_company(company_id, db)
+    filename = re.sub(r"[^A-Za-z0-9_.-]+", "_", full.company_name) + ".md"
+    return PlainTextResponse(
+        content=full.report,
+        media_type="text/markdown",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
     )
 
 
@@ -207,24 +225,35 @@ async def upload_document(
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.post("/analyze", response_model=schemas.FullAnalysisResponse)
+def _start_batch_job(db: Session, background_tasks: BackgroundTasks, rows: list[dict], guidance: Optional[str]) -> database.BatchJob:
+    """Creates the BatchJob row and schedules _run_batch_job - shared by /analyze
+    (a batch of one, so it gets the same live progress as a real batch run),
+    /batch-analyze, and /batch-analyze-rows."""
+    job = database.BatchJob(total=len(rows), status="running")
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+
+    background_tasks.add_task(_run_batch_job, job.job_id, rows, guidance)
+    return job
+
+
+@router.post("/analyze", response_model=schemas.BatchJobResponse)
 def analyze_company(
     request: schemas.CompanyInput,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db)
 ):
-    """Analyze company and generate personalized email"""
-    try:
-        result = run_company_pipeline(
-            request.company_name,
-            str(request.website) if request.website else None,
-            request.industry,
-            request.location,
-            db
-        )
-        return schemas.FullAnalysisResponse(**result)
-    except Exception as e:
-        logger.error(f"Analysis error: {e}")
-        raise HTTPException(status_code=400, detail=str(e))
+    """Kick off analysis for one company in the background - poll /batch-jobs/{id}
+    for live progress, then GET /companies/{company_id} (from company_ids) for the result."""
+    row = {
+        "company_name": request.company_name,
+        "website": str(request.website) if request.website else None,
+        "industry": request.industry,
+        "location": request.location,
+    }
+    job = _start_batch_job(db, background_tasks, [row], request.guidance)
+    return job
 
 
 def _parse_batch_sheet(content: bytes) -> list[dict]:
@@ -255,9 +284,10 @@ def _parse_batch_sheet(content: bytes) -> list[dict]:
     return out
 
 
-def _run_batch_job(job_id: str, rows: list[dict]):
+def _run_batch_job(job_id: str, rows: list[dict], guidance: Optional[str] = None):
     """Runs in the background: works through every row sequentially, updating
-    the BatchJob row after each one so progress is visible while it runs."""
+    the BatchJob row after each one (and after each pipeline stage) so progress
+    is visible while it runs."""
     engine = database.init_db(settings.DATABASE_URL)
     SessionLocal = database.get_session_factory(engine)
     db = SessionLocal()
@@ -265,14 +295,25 @@ def _run_batch_job(job_id: str, rows: list[dict]):
         for row in rows:
             job = db.query(database.BatchJob).filter(database.BatchJob.job_id == job_id).first()
             job.current_company = row["company_name"]
+            job.current_step = "Starting..."
             db.commit()
 
+            def on_step(label: str, job_id=job_id):
+                step_db = db.query(database.BatchJob).filter(database.BatchJob.job_id == job_id).first()
+                step_db.current_step = label
+                db.commit()
+
             try:
-                run_company_pipeline(row["company_name"], row["website"], row["industry"], row["location"], db)
+                result = run_company_pipeline(
+                    row["company_name"], row["website"], row["industry"], row["location"],
+                    db, guidance=guidance, on_step=on_step
+                )
                 job.completed += 1
+                job.company_ids = (job.company_ids or []) + [result["company_id"]]
             except Exception as e:
                 logger.error(f"Batch row failed for {row['company_name']}: {e}")
                 db.rollback()
+                job = db.query(database.BatchJob).filter(database.BatchJob.job_id == job_id).first()
                 job.failed += 1
 
             db.commit()
@@ -280,6 +321,7 @@ def _run_batch_job(job_id: str, rows: list[dict]):
         job = db.query(database.BatchJob).filter(database.BatchJob.job_id == job_id).first()
         job.status = "completed"
         job.current_company = None
+        job.current_step = None
         job.finished_at = datetime.utcnow()
         db.commit()
     finally:
@@ -290,6 +332,7 @@ def _run_batch_job(job_id: str, rows: list[dict]):
 async def batch_analyze(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
+    guidance: Optional[str] = Form(None),
     db: Session = Depends(get_db)
 ):
     """Upload a spreadsheet of companies (column: company_name, optional: website/industry/location)
@@ -303,23 +346,32 @@ async def batch_analyze(
     if not rows:
         raise HTTPException(status_code=400, detail="No valid rows found (need a 'company_name' column with values)")
 
-    job = database.BatchJob(total=len(rows), status="running")
-    db.add(job)
-    db.commit()
-    db.refresh(job)
+    return _start_batch_job(db, background_tasks, rows, guidance)
 
-    background_tasks.add_task(_run_batch_job, job.job_id, rows)
 
-    return schemas.BatchJobResponse(
-        job_id=job.job_id,
-        status=job.status,
-        total=job.total,
-        completed=job.completed,
-        failed=job.failed,
-        current_company=job.current_company,
-        created_at=job.created_at,
-        finished_at=job.finished_at
-    )
+@router.post("/batch-analyze-rows", response_model=schemas.BatchJobResponse)
+def batch_analyze_rows(
+    request: schemas.BatchRowsRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db)
+):
+    """Companies entered directly in the sheet popup instead of an .xlsx upload."""
+    rows = []
+    for raw in request.rows:
+        name = (raw.get("company_name") or "").strip()
+        if not name:
+            continue
+        rows.append({
+            "company_name": name,
+            "website": (raw.get("website") or "").strip() or None,
+            "industry": (raw.get("industry") or "").strip() or None,
+            "location": (raw.get("location") or "").strip() or None,
+        })
+
+    if not rows:
+        raise HTTPException(status_code=400, detail="No rows with a company name were entered")
+
+    return _start_batch_job(db, background_tasks, rows, request.guidance)
 
 
 @router.get("/batch-jobs", response_model=list[schemas.BatchJobResponse])

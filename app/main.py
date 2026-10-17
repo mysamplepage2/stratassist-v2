@@ -8,8 +8,10 @@ from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from datetime import datetime
+
 from app.config import get_settings, validate_settings
-from app.models.database import init_db, get_session_factory
+from app.models.database import init_db, get_session_factory, BatchJob
 from app.api import routes
 
 # Setup logging
@@ -44,6 +46,20 @@ async def lifespan(app: FastAPI):
     # Store in app state
     app.state.db_engine = engine
     app.state.session_factory = session_factory
+
+    # Any batch job still "running" belonged to a previous process that died -
+    # its background task is gone, so it will never progress or complete.
+    db = session_factory()
+    try:
+        orphaned = db.query(BatchJob).filter(BatchJob.status == "running").all()
+        for job in orphaned:
+            job.status = "failed"
+            job.finished_at = datetime.utcnow()
+        if orphaned:
+            db.commit()
+            logger.info(f"Marked {len(orphaned)} orphaned batch job(s) as failed")
+    finally:
+        db.close()
 
     logger.info("✅ StratAssist V2 ready!")
 

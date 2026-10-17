@@ -25,6 +25,13 @@ class CompanyInput(BaseModel):
     website: Optional[HttpUrl] = None
     industry: Optional[str] = None
     location: Optional[str] = None
+    guidance: Optional[str] = None
+
+
+class BatchRowsRequest(BaseModel):
+    """Companies entered directly in the sheet popup instead of an .xlsx upload"""
+    rows: List[Dict[str, Optional[str]]]
+    guidance: Optional[str] = None
 
 
 class CompanyResearchResponse(BaseModel):
@@ -78,6 +85,7 @@ class FullAnalysisResponse(BaseModel):
     email: Dict[str, str]
     report: str = ""
     graph_data: Optional[Dict[str, Any]] = None
+    scored_against: Optional[str] = None
     processing_time_seconds: float
     status: str = "success"
 
@@ -90,6 +98,8 @@ class BatchJobResponse(BaseModel):
     completed: int
     failed: int
     current_company: Optional[str] = None
+    current_step: Optional[str] = None
+    company_ids: List[str] = []
     created_at: datetime
     finished_at: Optional[datetime] = None
 
