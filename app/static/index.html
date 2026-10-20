@@ -138,6 +138,21 @@
     margin-top: 8px;
   }
   .email-box .subject { font-weight: 600; margin-bottom: 8px; }
+  .md-box {
+    background: #0f1115;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px 16px;
+    font-size: 13px;
+    line-height: 1.5;
+    max-height: 260px;
+    overflow: auto;
+  }
+  .md-box ul { margin: 4px 0; padding-left: 20px; }
+  .md-box li { margin: 4px 0; }
+  .md-box li ul { margin-top: 2px; font-size: 12px; color: var(--muted); }
+  .md-box p { margin: 6px 0; }
+  .md-box strong { color: var(--text); }
   .fit-score-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
   .fit-score { font-size: 28px; font-weight: 700; color: var(--accent); }
   .scored-against { color: var(--muted); font-size: 12px; }
@@ -270,7 +285,7 @@
     <details style="margin-top:16px;">
       <summary style="cursor:pointer; color: var(--muted); font-size:12px;">Show the raw details behind this (pain points & research notes)</summary>
       <label>Pain points identified</label>
-      <pre id="painPoints"></pre>
+      <div id="painPoints" class="md-box"></div>
       <label>Research notes</label>
       <pre id="research"></pre>
     </details>
@@ -321,6 +336,62 @@ function setStatus(el, message, ok) {
   el.className = "status " + (ok ? "ok" : "err");
 }
 
+// Tiny Markdown-bullets-to-HTML renderer, just enough for the pain-points shape
+// the LLM is prompted for (top-level "- **x**" bullets with indented sub-bullets).
+// Not a general Markdown parser - falls back to plain paragraphs for anything else.
+function escapeHtml(s) {
+  const div = document.createElement("div");
+  div.textContent = s;
+  return div.innerHTML;
+}
+
+function inlineMd(line) {
+  return escapeHtml(line).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+}
+
+function renderMarkdown(text) {
+  if (!text) return "<p>N/A</p>";
+
+  // First pass: classify each line as a top bullet, sub bullet, or paragraph.
+  const items = [];
+  for (const raw of text.split("\n")) {
+    if (!raw.trim()) continue;
+    const bulletMatch = raw.match(/^(\s*)[-*]\s+(.*)$/);
+    if (bulletMatch) {
+      items.push({ type: bulletMatch[1].length > 0 ? "sub" : "top", text: bulletMatch[2] });
+    } else {
+      items.push({ type: "p", text: raw });
+    }
+  }
+
+  // Second pass: group consecutive subs under the preceding top bullet.
+  let html = "";
+  let listOpen = false;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (item.type === "p") {
+      if (listOpen) { html += "</ul>"; listOpen = false; }
+      html += `<p>${inlineMd(item.text)}</p>`;
+      continue;
+    }
+    if (item.type === "top") {
+      if (!listOpen) { html += "<ul>"; listOpen = true; }
+      let subsHtml = "";
+      while (items[i + 1] && items[i + 1].type === "sub") {
+        i++;
+        subsHtml += `<li>${inlineMd(items[i].text)}</li>`;
+      }
+      html += `<li>${inlineMd(item.text)}${subsHtml ? `<ul>${subsHtml}</ul>` : ""}</li>`;
+    } else {
+      // a "sub" with no preceding "top" (model didn't follow the format) - render flat
+      if (!listOpen) { html += "<ul>"; listOpen = true; }
+      html += `<li>${inlineMd(item.text)}</li>`;
+    }
+  }
+  if (listOpen) html += "</ul>";
+  return html || `<p>${inlineMd(text)}</p>`;
+}
+
 function showResult(data) {
   document.getElementById("resultPanel").classList.remove("hidden");
   document.getElementById("fitScore").textContent = data.fit_score;
@@ -328,7 +399,8 @@ function showResult(data) {
   document.getElementById("emailSubject").textContent = data.email.subject;
   document.getElementById("emailBody").textContent = data.email.body;
   document.getElementById("report").textContent = data.report || "No report available.";
-  document.getElementById("painPoints").textContent = JSON.stringify(data.pain_points, null, 2);
+  const painPointsText = (data.pain_points && data.pain_points[0] && data.pain_points[0].data) || "";
+  document.getElementById("painPoints").innerHTML = renderMarkdown(painPointsText);
   document.getElementById("research").textContent = JSON.stringify(data.research, null, 2);
   document.getElementById("downloadReportBtn").onclick = () => {
     window.location.href = `${API}/companies/${data.company_id}/report`;

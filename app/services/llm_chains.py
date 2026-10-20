@@ -69,12 +69,13 @@ Knowledge Graph (relevant services/capabilities):
 {knowledge_graph}
 
 Identify 3-5 specific pain points that BGCC can address.
-For each pain point:
-1. State the pain point clearly
-2. Why it matters to the company
-3. How BGCC can help
 
-Format as JSON with array of pain points."""
+Format as a Markdown bulleted list, one top-level bullet per pain point, each with two
+indented sub-bullets. Exactly this shape:
+
+- **<pain point, stated clearly>**
+  - Why it matters: <reason>
+  - How BGCC can help: <how>"""
 
         self.pain_points_prompt = PromptTemplate(
             input_variables=["company_name", "industry", "company_info", "knowledge_graph"],
