@@ -29,38 +29,87 @@ Generate personalized sales emails using document knowledge graphs, web research
 
 ## Quick Start (no Docker)
 
-### 1. Prerequisites
-- Python 3.11+
-- [Ollama](https://ollama.com/download) — the local LLM runtime
+Never used a terminal before? Follow every step in order — each one has a checkpoint telling you what success looks like before you move to the next.
 
-### 2. Setup
+### 1. Install three programs
+
+- **Git** — [git-scm.com/downloads](https://git-scm.com/downloads). Click through the installer with default options.
+- **Python 3.11+** — [python.org/downloads](https://python.org/downloads). On the first install screen, **check the box "Add Python to PATH"** before clicking Install — this is the single most common thing beginners miss.
+- **Ollama** — [ollama.com/download](https://ollama.com/download). Click through the installer. It starts running in the background automatically; you don't need to open it again.
+
+### 2. Open a terminal
+
+- **Windows:** press the Start key, type `PowerShell`, press Enter.
+- **Mac:** press `Cmd+Space`, type `Terminal`, press Enter.
+
+Every command below gets typed into this window, one line at a time, pressing Enter after each.
+
+### 3. Check the installs worked
 
 ```bash
-# Clone repo
+git --version
+python --version
+```
+(Mac: if `python --version` says "command not found", use `python3` instead for every `python` command below.)
+
+**Checkpoint:** both commands should print a version number. If `git` or `python` says "not recognized" / "command not found", the install in step 1 didn't finish — reinstall and make sure to check "Add to PATH" for Python.
+
+### 4. Download the code
+
+```bash
 git clone https://github.com/mysamplepage2/stratassist-v2.git
 cd stratassist-v2
+```
+**Checkpoint:** your terminal prompt now ends with `stratassist-v2`.
 
-# Install Python deps
+### 5. Install the app's dependencies
+
+**Windows (PowerShell):**
+```powershell
 python -m venv venv
-source venv/bin/activate   # Windows: venv\Scripts\activate
+venv\Scripts\activate
 pip install -r requirements.txt
 playwright install
-
-# Pull the local model (one-time, ~5GB)
-ollama pull llama3.1
-
-# Config (defaults already point at Ollama, no key needed)
-cp .env.example .env
-
-# Run
-python -m uvicorn app.main:app --reload
 ```
 
-### 3. Use It
-- Dashboard: **http://localhost:8000/ui**
-- API docs: **http://localhost:8000/docs**
+**Mac/Linux:**
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+playwright install
+```
 
-Ollama runs as a background service after install/pull — no need to start it manually. The dashboard shows a green "Ready" light once it's reachable.
+**Checkpoint:** your prompt now starts with `(venv)`. If `pip install` or `playwright install` shows a wall of red text, scroll up and read the first error line — it's almost always one missing system package named in the message.
+
+### 6. Pull the AI model (one-time, ~5GB download)
+
+```bash
+ollama pull llama3.1
+```
+**Checkpoint:** wait for it to say `success`. Size and your internet speed decide how long this takes — it can be several minutes.
+
+### 7. Set up configuration
+
+```bash
+cp .env.example .env
+```
+(Windows PowerShell: use `copy .env.example .env` instead.)
+
+Nothing to edit — the defaults already point at your local Ollama.
+
+### 8. Run it
+
+```bash
+python -m uvicorn app.main:app --reload
+```
+**Checkpoint:** the last line should say `Uvicorn running on http://0.0.0.0:8000`. Leave this terminal window open — closing it stops the app.
+
+### 9. Open the dashboard
+
+Go to **http://localhost:8000/ui** in your browser.
+
+**Checkpoint:** top-right corner shows a green dot and "Ready" (give it a few seconds). If it says "AI engine offline" instead, see Troubleshooting below.
 
 ## Quick Start (Docker)
 
@@ -203,6 +252,9 @@ Analysis takes a few minutes on CPU — it's running a real LLM locally, not cal
 - No tracking or analytics
 
 ## Troubleshooting
+
+### "'python' is not recognized" / "git: command not found"
+Python or Git isn't installed, or wasn't added to PATH. Reinstall from the links in step 1 of Quick Start — for Python, make sure "Add Python to PATH" is checked during install. Close and reopen your terminal afterward (PATH changes don't apply to windows already open).
 
 ### "AI engine offline" / `ollama_ready: false`
 Ollama isn't running or the model isn't pulled. Check:
