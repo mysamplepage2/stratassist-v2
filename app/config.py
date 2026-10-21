@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     OLLAMA_MODEL_MAIN: str = "llama3.1"  # Main analysis model
     OLLAMA_MODEL_FAST: str = "llama3.1"  # Fast/cheap preprocessing
     OLLAMA_TEMPERATURE: float = 0.7
+    OLLAMA_NUM_CTX: int = 8192  # context window tokens - langchain-ollama defaults to Ollama's own default (2048) otherwise
 
     # Database
     DATABASE_URL: str = "sqlite:///stratassist.db"

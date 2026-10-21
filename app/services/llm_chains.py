@@ -23,14 +23,18 @@ class StratAssistChains:
         base_url: str = "http://localhost:11434",
         model_main: str = "llama3.1",
         model_fast: str = "llama3.1",
-        temperature: float = 0.7
+        temperature: float = 0.7,
+        num_ctx: int = 8192
     ):
         self.model_main = model_main
         self.model_fast = model_fast
 
-        # Initialize LLMs (both point at local Ollama; same model unless overridden)
-        self.llm_main = OllamaLLM(base_url=base_url, model=model_main, temperature=temperature)
-        self.llm_fast = OllamaLLM(base_url=base_url, model=model_fast, temperature=temperature)
+        # Initialize LLMs (both point at local Ollama; same model unless overridden).
+        # num_ctx matters even for today's short prompts - without it Ollama silently
+        # falls back to its own default (2048 tokens) regardless of what the model
+        # actually supports, truncating input with no error.
+        self.llm_main = OllamaLLM(base_url=base_url, model=model_main, temperature=temperature, num_ctx=num_ctx)
+        self.llm_fast = OllamaLLM(base_url=base_url, model=model_fast, temperature=temperature, num_ctx=num_ctx)
 
         # Create prompt templates
         self._create_prompts()
@@ -277,10 +281,11 @@ def get_chains(
     base_url: str = "http://localhost:11434",
     model_main: str = "llama3.1",
     model_fast: str = "llama3.1",
-    temperature: float = 0.7
+    temperature: float = 0.7,
+    num_ctx: int = 8192
 ) -> StratAssistChains:
     """Get or create chains instance"""
     global _chains
     if _chains is None:
-        _chains = StratAssistChains(base_url, model_main, model_fast, temperature)
+        _chains = StratAssistChains(base_url, model_main, model_fast, temperature, num_ctx)
     return _chains

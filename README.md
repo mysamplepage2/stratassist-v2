@@ -11,6 +11,7 @@ Generate personalized sales emails using document knowledge graphs, web research
 - 🌐 Scrape web data (LinkedIn, websites, news) with Playwright
 - 🧠 Company analysis with a local LLM (Ollama + Llama)
 - 📧 Generate personalized sales emails
+- 📄 Downloadable PDF reports (Typst), with per-stage pipeline checkpoints
 - 📊 Track all analysis in SQLite database
 - 🖥️ Web dashboard at `/ui` — no API calls needed to use it
 - 🐳 Deploy with Docker (one command)
@@ -24,6 +25,7 @@ Generate personalized sales emails using document knowledge graphs, web research
 | **AI Models** | Ollama (local Llama, e.g. `llama3.1`) |
 | **Web Scraping** | Playwright |
 | **Document Parsing** | Graphify → graph.json |
+| **Reports** | Typst (compiled to PDF on demand) |
 | **Database** | SQLite (local, no setup) |
 | **Packaging** | Docker + Docker Compose |
 
@@ -31,11 +33,12 @@ Generate personalized sales emails using document knowledge graphs, web research
 
 Never used a terminal before? Follow every step in order — each one has a checkpoint telling you what success looks like before you move to the next.
 
-### 1. Install three programs
+### 1. Install four programs
 
 - **Git** — [git-scm.com/downloads](https://git-scm.com/downloads). Click through the installer with default options.
 - **Python 3.11+** — [python.org/downloads](https://python.org/downloads). On the first install screen, **check the box "Add Python to PATH"** before clicking Install — this is the single most common thing beginners miss.
 - **Ollama** — [ollama.com/download](https://ollama.com/download). Click through the installer. It starts running in the background automatically; you don't need to open it again.
+- **Typst** — [typst.app/docs](https://typst.app/docs) (used to generate PDF reports). After installing, make sure `typst` is on your PATH — **close and reopen your terminal** afterward, since PATH changes don't apply to windows already open.
 
 ### 2. Open a terminal
 
@@ -145,7 +148,9 @@ POST /api/v1/analyze
   "location": "San Francisco"
 }
 ```
-Returns: Market research + pain points + fit score + email
+Runs in the background (same as a batch run of one) and returns immediately with a `job_id` -
+poll `GET /api/v1/batch-jobs/{job_id}` for live progress, then `GET /api/v1/companies/{company_id}`
+(from `company_ids` once completed) for the result.
 
 ### Past Analyses
 ```bash
@@ -227,7 +232,7 @@ stratassist-v2/
 # Test health (also confirms Ollama is reachable)
 curl http://localhost:8000/api/v1/health
 
-# Test company analysis
+# Start a company analysis - returns a job_id immediately, runs in the background
 curl -X POST http://localhost:8000/api/v1/analyze \
   -H "Content-Type: application/json" \
   -d '{
@@ -235,6 +240,9 @@ curl -X POST http://localhost:8000/api/v1/analyze \
     "industry": "AI/ML",
     "location": "San Francisco"
   }'
+
+# Poll progress with the job_id from above
+curl http://localhost:8000/api/v1/batch-jobs/<job_id>
 ```
 
 Analysis takes a few minutes on CPU — it's running a real LLM locally, not calling a fast hosted API.
@@ -263,6 +271,9 @@ ollama list          # is llama3.1 there?
 ollama pull llama3.1 # if not
 ```
 Ollama runs as a background service once installed — if `ollama list` fails entirely, reinstall from [ollama.com](https://ollama.com/download).
+
+### "Typst CLI not found" when downloading a report
+Typst isn't installed, or your terminal was opened before you installed it. Install from [typst.app/docs](https://typst.app/docs), then **fully close and restart the server** (and your terminal, if `typst --version` fails there too) — PATH changes don't apply to processes already running.
 
 ### Docker container can't reach Ollama
 Ollama must run on your **host**, not in a container. Confirm `docker-compose.yml` has the `host.docker.internal` extra_hosts entry (already included) and that `ollama serve` is reachable on the host at port 11434.

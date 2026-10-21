@@ -14,6 +14,7 @@ class DocumentUploadResponse(BaseModel):
     status: str
     graph_json_path: Optional[str] = None
     created_at: datetime
+    is_active: bool = False  # whether this is the doc currently used for fit scoring
 
     class Config:
         from_attributes = True
@@ -83,7 +84,6 @@ class FullAnalysisResponse(BaseModel):
     pain_points: List[Dict[str, Any]]
     fit_score: float
     email: Dict[str, str]
-    report: str = ""
     graph_data: Optional[Dict[str, Any]] = None
     scored_against: Optional[str] = None
     processing_time_seconds: float
@@ -100,6 +100,7 @@ class BatchJobResponse(BaseModel):
     current_company: Optional[str] = None
     current_step: Optional[str] = None
     company_ids: List[str] = []
+    row_status: List[Dict[str, Any]] = []
     created_at: datetime
     finished_at: Optional[datetime] = None
 
@@ -113,6 +114,7 @@ class HealthCheckResponse(BaseModel):
     service: str
     version: str = "2.0"
     ollama_ready: bool = False
+    typst_ready: bool = False
 
 
 class CompanyHistoryItem(BaseModel):

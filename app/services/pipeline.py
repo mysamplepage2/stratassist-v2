@@ -60,42 +60,6 @@ def _parse_fit_score(fit_analysis_raw: str) -> float:
     return 5.0
 
 
-def build_report(
-    company_name: str,
-    industry: Optional[str],
-    location: Optional[str],
-    website: Optional[str],
-    research_summary: str,
-    insights_text: str,
-    pain_points_text: str,
-    fit_text: str,
-    fit_score: float,
-    scored_against: str = ""
-) -> str:
-    """Markdown report summarizing what the pipeline found and did"""
-    return "\n".join([
-        f"# {company_name}",
-        "",
-        f"**Industry:** {industry or 'Unknown'}  ",
-        f"**Location:** {location or 'Unknown'}  ",
-        f"**Website:** {website or 'Unknown'}  ",
-        f"**Fit score:** {fit_score}/10" + (f" (scored against {scored_against})" if scored_against else ""),
-        "",
-        "## Research summary",
-        research_summary or "No research data available.",
-        "",
-        "## Key insights",
-        insights_text or "N/A",
-        "",
-        "## Pain points identified",
-        pain_points_text or "N/A",
-        "",
-        "## Fit analysis",
-        fit_text or "N/A",
-        "",
-    ])
-
-
 def run_company_pipeline(
     company_name: str,
     website: Optional[str],
@@ -116,10 +80,29 @@ def run_company_pipeline(
     start_time = time.time()
     logger.info(f"Analyzing company: {company_name}")
 
+    checkpoints: list = []
+
     def step(label: str):
+        """Marks the previous checkpoint done (or failed, if flagged) and opens
+        a new one. Also fires on_step so callers can show live progress."""
+        now = time.time()
+        if checkpoints and checkpoints[-1]["status"] == "running":
+            checkpoints[-1]["duration"] = round(now - checkpoints[-1]["_start"], 1)
+            checkpoints[-1]["status"] = "ok"
+        checkpoints.append({"label": label, "status": "running", "_start": now})
         if on_step:
             on_step(label)
         logger.info(f"[{company_name}] {label}")
+
+    def fail_checkpoint(error: str):
+        """A chain reported its own failure (status != success) instead of raising -
+        without this, the pipeline would silently continue with an empty string and
+        produce a report that looks fine but contains nothing the AI actually said."""
+        now = time.time()
+        checkpoints[-1]["status"] = "failed"
+        checkpoints[-1]["error"] = error
+        checkpoints[-1]["duration"] = round(now - checkpoints[-1]["_start"], 1)
+        raise RuntimeError(f"{checkpoints[-1]['label']} {error}")
 
     # company_id is generated here (not via flush) so the slow scrape + LLM calls below
     # run without an open SQLite write transaction - flushing early would hold the
@@ -129,63 +112,93 @@ def run_company_pipeline(
     bgcc_context, scored_against = get_latest_company_profile(db)
     guidance_note = f"\n\nAdditional guidance from the user for this analysis: {guidance}" if guidance else ""
 
-    step("Scraping website and LinkedIn...")
-    research_data = research_company_sync(company_name)
+    try:
+        step("Scraping website and LinkedIn...")
+        research_data = research_company_sync(company_name, website)
+        if research_data.get("error"):
+            # Non-fatal: the LLM can still work off whatever partial data came back,
+            # but flag it so the checkpoint list shows the scrape was degraded.
+            checkpoints[-1]["status"] = "failed"
+            checkpoints[-1]["error"] = research_data["error"]
+            checkpoints[-1]["duration"] = round(time.time() - checkpoints[-1]["_start"], 1)
+            checkpoints.append({"label": "Scraping website and LinkedIn...", "status": "running", "_start": time.time()})
 
-    chains = get_chains(
-        settings.OLLAMA_BASE_URL,
-        settings.OLLAMA_MODEL_MAIN,
-        settings.OLLAMA_MODEL_FAST,
-        settings.OLLAMA_TEMPERATURE
-    )
+        chains = get_chains(
+            settings.OLLAMA_BASE_URL,
+            settings.OLLAMA_MODEL_MAIN,
+            settings.OLLAMA_MODEL_FAST,
+            settings.OLLAMA_TEMPERATURE,
+            settings.OLLAMA_NUM_CTX
+        )
 
-    step("Processing research...")
-    research_result = chains.process_research(company_name, str(research_data.get("summary", "")))
-    insights_text = str(research_result.get("insights", ""))
+        step("Processing research...")
+        research_result = chains.process_research(company_name, str(research_data.get("summary", "")))
+        if research_result.get("status") != "success":
+            fail_checkpoint(f"— the local model failed: {research_result.get('error', 'unknown error')}")
+        insights_text = str(research_result.get("insights", ""))
 
-    step("Identifying pain points...")
-    pain_points_result = chains.analyze_pain_points(
-        company_name, industry or "Technology", str(research_result) + guidance_note, bgcc_context
-    )
-    pain_points_text = str(pain_points_result.get("pain_points", ""))
+        step("Identifying pain points...")
+        pain_points_result = chains.analyze_pain_points(
+            company_name, industry or "Technology", str(research_result) + guidance_note, bgcc_context
+        )
+        if pain_points_result.get("status") != "success":
+            fail_checkpoint(f"— the local model failed: {pain_points_result.get('error', 'unknown error')}")
+        pain_points_text = str(pain_points_result.get("pain_points", ""))
 
-    step("Scoring fit...")
-    fit_result = chains.analyze_fit(company_name, str(pain_points_result) + guidance_note, bgcc_context)
-    fit_text = str(fit_result.get("fit_analysis", ""))
-    fit_score = _parse_fit_score(fit_text)
+        step("Scoring fit...")
+        fit_result = chains.analyze_fit(company_name, str(pain_points_result) + guidance_note, bgcc_context)
+        if fit_result.get("status") != "success":
+            fail_checkpoint(f"— the local model failed: {fit_result.get('error', 'unknown error')}")
+        fit_text = str(fit_result.get("fit_analysis", ""))
+        fit_score = _parse_fit_score(fit_text)
 
-    step("Writing outreach email...")
-    email_result = chains.generate_email(
-        company_name,
-        "Company being analyzed",
-        str(pain_points_result) + guidance_note,
-        bgcc_context,
-        "Schedule a discovery call"
-    )
+        step("Writing outreach email...")
+        email_result = chains.generate_email(
+            company_name,
+            "Company being analyzed",
+            str(pain_points_result) + guidance_note,
+            bgcc_context,
+            "Schedule a discovery call"
+        )
+        if email_result.get("status") != "success":
+            fail_checkpoint(f"— the local model failed: {email_result.get('error', 'unknown error')}")
 
-    email_body = email_result.get("email", "")
-    email_subject = "Business Growth Opportunity"
-    if "SUBJECT:" in email_body and "BODY:" in email_body:
-        # Slice from the markers themselves (not split-from-start) so any preamble
-        # the model adds before "SUBJECT:" doesn't leak into the subject line.
-        subject_start = email_body.index("SUBJECT:") + len("SUBJECT:")
-        body_start = email_body.index("BODY:")
-        email_subject = email_body[subject_start:body_start].strip().strip("*").strip()
-        email_body = email_body[body_start + len("BODY:"):].strip()
+        email_body = email_result.get("email", "")
+        email_subject = "Business Growth Opportunity"
+        if "SUBJECT:" in email_body and "BODY:" in email_body:
+            # Slice from the markers themselves (not split-from-start) so any preamble
+            # the model adds before "SUBJECT:" doesn't leak into the subject line.
+            subject_start = email_body.index("SUBJECT:") + len("SUBJECT:")
+            body_start = email_body.index("BODY:")
+            email_subject = email_body[subject_start:body_start].strip().strip("*").strip()
+            email_body = email_body[body_start + len("BODY:"):].strip()
 
-    step("Saving...")
+        step("Saving...")
+    except Exception:
+        if checkpoints and checkpoints[-1]["status"] == "running":
+            checkpoints[-1]["status"] = "failed"
+            checkpoints[-1].setdefault("error", "did not complete")
+            checkpoints[-1]["duration"] = round(time.time() - checkpoints[-1]["_start"], 1)
+        raise
+
+    if checkpoints and checkpoints[-1]["status"] == "running":
+        checkpoints[-1]["duration"] = round(time.time() - checkpoints[-1]["_start"], 1)
+        checkpoints[-1]["status"] = "ok"
+    public_checkpoints = [{k: v for k, v in cp.items() if k != "_start"} for cp in checkpoints]
+
     db.add(database.Company(
         company_id=company_id,
         user_id="default_user",
         company_name=company_name,
         website=website,
         industry=industry,
-        location=location
+        location=location,
+        checkpoints=public_checkpoints
     ))
     db.add(database.CompanyResearch(
         company_id=company_id,
         research_type="web_scrape",
-        content=str(research_data),
+        content=str(research_data.get("summary", "")),
         confidence_score=0.7
     ))
     db.add(database.CompanyInsight(
@@ -203,12 +216,6 @@ def run_company_pipeline(
     ))
     db.commit()
 
-    report = build_report(
-        company_name, industry, location, website,
-        str(research_data.get("summary", "")), insights_text, pain_points_text, fit_text, fit_score,
-        scored_against
-    )
-
     processing_time = time.time() - start_time
     logger.info(f"Analysis complete: {company_name} ({processing_time:.2f}s)")
 
@@ -219,7 +226,6 @@ def run_company_pipeline(
         "pain_points": [{"data": pain_points_text}],
         "fit_score": fit_score,
         "email": {"subject": email_subject, "body": email_body},
-        "report": report,
         "scored_against": scored_against,
         "processing_time_seconds": processing_time,
         "status": "success"

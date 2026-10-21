@@ -9,7 +9,7 @@ import io
 from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends, BackgroundTasks
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 import uuid
@@ -17,7 +17,8 @@ import uuid
 from app.config import get_settings
 from app.models import schemas, database
 from app.services.graphify_parser import get_graphify_parser
-from app.services.pipeline import run_company_pipeline, build_report, get_latest_company_profile
+from app.services.pipeline import run_company_pipeline, get_latest_company_profile
+from app.services.typst_report import build_typst_source, compile_typst_to_pdf, typst_available
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["stratassist"])
@@ -55,7 +56,8 @@ async def health_check():
         "status": "healthy",
         "service": "StratAssist V2",
         "version": "2.0",
-        "ollama_ready": ollama_ready
+        "ollama_ready": ollama_ready,
+        "typst_ready": typst_available()
     }
 
 
@@ -89,9 +91,9 @@ def list_companies(db: Session = Depends(get_db)):
     return items
 
 
-@router.get("/companies/{company_id}", response_model=schemas.FullAnalysisResponse)
-def get_company(company_id: str, db: Session = Depends(get_db)):
-    """Full stored analysis for one past company"""
+def _load_company_bundle(company_id: str, db: Session):
+    """Fetches a company plus its latest research/insight/outreach rows - shared by
+    the JSON detail view and the PDF report, so the query logic only lives once."""
     company = db.query(database.Company).filter(database.Company.company_id == company_id).first()
     if not company:
         raise HTTPException(status_code=404, detail="Company not found")
@@ -114,20 +116,17 @@ def get_company(company_id: str, db: Session = Depends(get_db)):
         .order_by(desc(database.CompanyResearch.created_at))
         .first()
     )
+    return company, insight, result, research
+
+
+@router.get("/companies/{company_id}", response_model=schemas.FullAnalysisResponse)
+def get_company(company_id: str, db: Session = Depends(get_db)):
+    """Full stored analysis for one past company"""
+    company, insight, result, research = _load_company_bundle(company_id, db)
 
     pain_points_text = str(insight.pain_points.get("data", "")) if insight and insight.pain_points else ""
     fit_score = insight.fit_score if insight and insight.fit_score is not None else 0.0
     _, scored_against = get_latest_company_profile(db)
-
-    report = build_report(
-        company.company_name, company.industry, company.location, company.website,
-        research.content if research else "",
-        insight.market_research if insight else "",
-        pain_points_text,
-        insight.fit_analysis if insight else "",
-        fit_score,
-        scored_against
-    )
 
     return schemas.FullAnalysisResponse(
         company_id=company.company_id,
@@ -139,7 +138,6 @@ def get_company(company_id: str, db: Session = Depends(get_db)):
             "subject": result.email_subject if result else "",
             "body": result.email_body if result else ""
         },
-        report=report,
         scored_against=scored_against,
         processing_time_seconds=0.0,
         status="success"
@@ -148,12 +146,32 @@ def get_company(company_id: str, db: Session = Depends(get_db)):
 
 @router.get("/companies/{company_id}/report")
 def download_company_report(company_id: str, db: Session = Depends(get_db)):
-    """The company report as a downloadable Markdown file"""
-    full = get_company(company_id, db)
-    filename = re.sub(r"[^A-Za-z0-9_.-]+", "_", full.company_name) + ".md"
-    return PlainTextResponse(
-        content=full.report,
-        media_type="text/markdown",
+    """The company report as a PDF, compiled on demand via Typst."""
+    company, insight, result, research = _load_company_bundle(company_id, db)
+
+    pain_points_text = str(insight.pain_points.get("data", "")) if insight and insight.pain_points else ""
+    fit_score = insight.fit_score if insight and insight.fit_score is not None else 0.0
+    _, scored_against = get_latest_company_profile(db)
+
+    source = build_typst_source(
+        company.company_name, company.industry, company.location, company.website,
+        research.content if research else "",
+        insight.market_research if insight else "",
+        pain_points_text,
+        insight.fit_analysis if insight else "",
+        fit_score,
+        scored_against,
+        company.checkpoints
+    )
+    try:
+        pdf_bytes = compile_typst_to_pdf(source)
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+    filename = re.sub(r"[^A-Za-z0-9_.-]+", "_", company.company_name) + ".pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'}
     )
 
@@ -217,7 +235,8 @@ async def upload_document(
             file_type=db_upload.file_type,
             status="completed",
             graph_json_path=str(graph_path),
-            created_at=db_upload.created_at
+            created_at=db_upload.created_at,
+            is_active=True  # it's the newest completed upload, so it's the one in use now
         )
 
     except Exception as e:
@@ -225,11 +244,34 @@ async def upload_document(
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@router.get("/documents", response_model=list[schemas.DocumentUploadResponse])
+def list_documents(db: Session = Depends(get_db)):
+    """Uploaded 'teach it about your company' docs, most recent first. The most
+    recent completed one is what the fit score and email are currently generated against."""
+    uploads = db.query(database.DocumentUpload).order_by(desc(database.DocumentUpload.created_at)).all()
+    active_id = next((u.upload_id for u in uploads if u.status == "completed"), None)
+    return [
+        schemas.DocumentUploadResponse(
+            upload_id=u.upload_id,
+            file_name=u.file_name,
+            file_type=u.file_type,
+            status=u.status,
+            graph_json_path=u.graph_json_path,
+            created_at=u.created_at,
+            is_active=(u.upload_id == active_id)
+        )
+        for u in uploads
+    ]
+
+
 def _start_batch_job(db: Session, background_tasks: BackgroundTasks, rows: list[dict], guidance: Optional[str]) -> database.BatchJob:
     """Creates the BatchJob row and schedules _run_batch_job - shared by /analyze
     (a batch of one, so it gets the same live progress as a real batch run),
     /batch-analyze, and /batch-analyze-rows."""
-    job = database.BatchJob(total=len(rows), status="running")
+    job = database.BatchJob(
+        total=len(rows), status="running",
+        row_status=[{"company_name": r["company_name"], "status": "pending"} for r in rows]
+    )
     db.add(job)
     db.commit()
     db.refresh(job)
@@ -291,12 +333,23 @@ def _run_batch_job(job_id: str, rows: list[dict], guidance: Optional[str] = None
     engine = database.init_db(settings.DATABASE_URL)
     SessionLocal = database.get_session_factory(engine)
     db = SessionLocal()
+
+    def set_row_status(index: int, **fields):
+        """Replaces the whole row_status list (not an in-place mutation) so
+        SQLAlchemy's change detection on the JSON column actually picks it up."""
+        j = db.query(database.BatchJob).filter(database.BatchJob.job_id == job_id).first()
+        updated = list(j.row_status or [])
+        updated[index] = {**updated[index], **fields}
+        j.row_status = updated
+        db.commit()
+
     try:
-        for row in rows:
+        for index, row in enumerate(rows):
             job = db.query(database.BatchJob).filter(database.BatchJob.job_id == job_id).first()
             job.current_company = row["company_name"]
             job.current_step = "Starting..."
             db.commit()
+            set_row_status(index, status="running")
 
             def on_step(label: str, job_id=job_id):
                 step_db = db.query(database.BatchJob).filter(database.BatchJob.job_id == job_id).first()
@@ -308,15 +361,18 @@ def _run_batch_job(job_id: str, rows: list[dict], guidance: Optional[str] = None
                     row["company_name"], row["website"], row["industry"], row["location"],
                     db, guidance=guidance, on_step=on_step
                 )
+                job = db.query(database.BatchJob).filter(database.BatchJob.job_id == job_id).first()
                 job.completed += 1
                 job.company_ids = (job.company_ids or []) + [result["company_id"]]
+                db.commit()
+                set_row_status(index, status="completed", company_id=result["company_id"])
             except Exception as e:
                 logger.error(f"Batch row failed for {row['company_name']}: {e}")
                 db.rollback()
                 job = db.query(database.BatchJob).filter(database.BatchJob.job_id == job_id).first()
                 job.failed += 1
-
-            db.commit()
+                db.commit()
+                set_row_status(index, status="failed", error=str(e))
 
         job = db.query(database.BatchJob).filter(database.BatchJob.job_id == job_id).first()
         job.status = "completed"

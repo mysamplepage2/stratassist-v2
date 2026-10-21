@@ -63,6 +63,21 @@
     padding: 12px 16px;
     font-size: 13px;
   }
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+  }
+  @media (max-width: 760px) { .stats-row { grid-template-columns: 1fr 1fr; } }
+  .stat-tile {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    text-align: center;
+  }
+  .stat-value { font-size: 26px; font-weight: 700; color: var(--accent); }
+  .stat-label { font-size: 11px; color: var(--muted); margin-top: 4px; }
   .steps {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -172,6 +187,33 @@
     background: rgba(91,140,255,0.15);
     color: var(--accent);
   }
+  .doc-row {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; padding: 6px 0; border-bottom: 1px dashed var(--border);
+  }
+  .doc-row:last-child { border-bottom: none; }
+  .doc-name { color: var(--text); }
+  .doc-meta { color: var(--muted); }
+  .active-badge {
+    display: inline-block; padding: 1px 7px; border-radius: 999px;
+    font-size: 11px; font-weight: 600; background: rgba(61,220,132,0.15); color: var(--success);
+    margin-left: 6px;
+  }
+  .row-status-list { list-style: none; margin: 10px 0 0; padding: 0; font-size: 12px; }
+  .row-status-list li {
+    display: flex; align-items: center; gap: 8px; padding: 4px 0;
+    border-bottom: 1px dashed var(--border);
+  }
+  .row-status-list li:last-child { border-bottom: none; }
+  .row-chip {
+    display: inline-block; min-width: 72px; text-align: center; padding: 1px 8px;
+    border-radius: 999px; font-size: 11px; font-weight: 600;
+  }
+  .row-chip.pending { background: rgba(154,161,173,0.15); color: var(--muted); }
+  .row-chip.running { background: rgba(91,140,255,0.15); color: var(--accent); }
+  .row-chip.completed { background: rgba(61,220,132,0.15); color: var(--success); }
+  .row-chip.failed { background: rgba(255,92,92,0.15); color: var(--error); }
+  .row-error { color: var(--error); font-size: 11px; }
   .link-btn {
     background: none; border: none; color: var(--accent); cursor: pointer;
     font-size: 12px; padding: 0; margin: 0; text-decoration: underline;
@@ -223,6 +265,28 @@
   <div class="banner hidden" id="ollamaBanner">
     ⚠️ The local AI engine (Ollama) isn't responding. Open the Ollama app, make sure it's running, then reload this page.
   </div>
+  <div class="banner hidden" id="typstBanner">
+    ⚠️ Typst isn't installed, so PDF reports can't be generated. Install it from <a href="https://typst.app/docs" target="_blank" style="color:#f5c25a;">typst.app/docs</a> and make sure <code>typst</code> is on your PATH.
+  </div>
+
+  <div class="stats-row" id="statsRow">
+    <div class="stat-tile">
+      <div class="stat-value" id="statCompanies">–</div>
+      <div class="stat-label">Companies analyzed</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-value" id="statAvgFit">–</div>
+      <div class="stat-label">Average fit score</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-value" id="statTopFit">–</div>
+      <div class="stat-label">Best fit so far</div>
+    </div>
+    <div class="stat-tile">
+      <div class="stat-value" id="statDocs">–</div>
+      <div class="stat-label">Company docs on file</div>
+    </div>
+  </div>
 
   <div class="steps">
     <section class="panel">
@@ -231,6 +295,7 @@
       <input type="file" id="file" accept=".txt,.md">
       <button id="uploadBtn">Upload</button>
       <div id="uploadStatus" class="status"></div>
+      <div id="docsWrap" style="margin-top:14px;"></div>
     </section>
 
     <section class="panel">
@@ -260,6 +325,7 @@
     <div style="background:#0f1115; border:1px solid var(--border); border-radius:999px; height:8px; overflow:hidden;">
       <div id="progressBar" style="background:var(--accent); height:100%; width:0%; transition:width .3s;"></div>
     </div>
+    <ul class="row-status-list" id="rowStatusList"></ul>
     <ul class="step-log" id="stepLog"></ul>
   </section>
 
@@ -270,7 +336,10 @@
       <span class="scored-against" id="scoredAgainst"></span>
     </div>
 
-    <label>Ready-to-send email</label>
+    <label style="display:flex; align-items:center; justify-content:space-between;">
+      <span>Ready-to-send email</span>
+      <button class="link-btn" id="copyEmailBtn">Copy to clipboard</button>
+    </label>
     <div class="email-box">
       <div class="subject" id="emailSubject"></div>
       <div id="emailBody"></div>
@@ -278,9 +347,8 @@
 
     <label style="display:flex; align-items:center; justify-content:space-between;">
       <span>Company report</span>
-      <button class="link-btn" id="downloadReportBtn">Download .md</button>
+      <button class="link-btn" id="downloadReportBtn">Download PDF</button>
     </label>
-    <pre id="report"></pre>
 
     <details style="margin-top:16px;">
       <summary style="cursor:pointer; color: var(--muted); font-size:12px;">Show the raw details behind this (pain points & research notes)</summary>
@@ -306,6 +374,7 @@
 
   <section class="panel">
     <h2>Past companies</h2>
+    <input type="text" id="historySearch" placeholder="Search by company or industry..." class="hidden" style="margin-bottom:12px;">
     <div id="historyWrap"><div class="empty">Loading...</div></div>
   </section>
 
@@ -398,12 +467,23 @@ function showResult(data) {
   document.getElementById("scoredAgainst").textContent = data.scored_against ? `Scored against: ${data.scored_against}` : "";
   document.getElementById("emailSubject").textContent = data.email.subject;
   document.getElementById("emailBody").textContent = data.email.body;
-  document.getElementById("report").textContent = data.report || "No report available.";
   const painPointsText = (data.pain_points && data.pain_points[0] && data.pain_points[0].data) || "";
   document.getElementById("painPoints").innerHTML = renderMarkdown(painPointsText);
   document.getElementById("research").textContent = JSON.stringify(data.research, null, 2);
   document.getElementById("downloadReportBtn").onclick = () => {
     window.location.href = `${API}/companies/${data.company_id}/report`;
+  };
+  document.getElementById("copyEmailBtn").onclick = async (e) => {
+    const btn = e.target;
+    const text = `Subject: ${data.email.subject}\n\n${data.email.body}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      const original = btn.textContent;
+      btn.textContent = "Copied!";
+      setTimeout(() => { btn.textContent = original; }, 1500);
+    } catch (e) {
+      btn.textContent = "Couldn't copy";
+    }
   };
   document.getElementById("resultPanel").scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -412,6 +492,7 @@ async function checkHealth() {
   const dot = document.getElementById("statusDot");
   const text = document.getElementById("statusText");
   const banner = document.getElementById("ollamaBanner");
+  const typstBanner = document.getElementById("typstBanner");
   try {
     const res = await fetch(`${API}/health`);
     const data = await res.json();
@@ -424,48 +505,99 @@ async function checkHealth() {
       text.textContent = "AI engine offline";
       banner.classList.remove("hidden");
     }
+    typstBanner.classList.toggle("hidden", data.typst_ready);
   } catch (e) {
     dot.className = "dot bad";
     text.textContent = "Backend unreachable";
   }
 }
 
+let allCompanies = [];
+
+function renderHistoryTable(items) {
+  const wrap = document.getElementById("historyWrap");
+  if (!items.length) {
+    wrap.innerHTML = '<div class="empty">No matches.</div>';
+    return;
+  }
+  const rows = items.map(item => `
+    <tr>
+      <td class="clickable" data-id="${item.company_id}">${escapeHtml(item.company_name)}</td>
+      <td>${escapeHtml(item.industry || "-")}</td>
+      <td>${item.fit_score != null ? `<span class="score-badge">${item.fit_score}/10</span>` : "-"}</td>
+      <td>${new Date(item.created_at).toLocaleString()}</td>
+      <td><button class="link-btn" data-report="${item.company_id}">PDF</button></td>
+    </tr>`).join("");
+  wrap.innerHTML = `
+    <table>
+      <thead><tr><th>Company</th><th>Industry</th><th>Fit</th><th>When</th><th>Report</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+  wrap.querySelectorAll("td.clickable").forEach(cell => {
+    cell.addEventListener("click", async () => {
+      const res = await fetch(`${API}/companies/${cell.dataset.id}`);
+      if (res.ok) showResult(await res.json());
+    });
+  });
+  wrap.querySelectorAll("button[data-report]").forEach(btn => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      window.location.href = `${API}/companies/${btn.dataset.report}/report`;
+    });
+  });
+}
+
+function updateCompanyStats(items) {
+  document.getElementById("statCompanies").textContent = items.length;
+  const scores = items.map(i => i.fit_score).filter(s => s != null);
+  document.getElementById("statAvgFit").textContent = scores.length
+    ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1) : "–";
+  document.getElementById("statTopFit").textContent = scores.length ? Math.max(...scores).toFixed(1) : "–";
+}
+
 async function loadHistory() {
   const wrap = document.getElementById("historyWrap");
+  const searchEl = document.getElementById("historySearch");
   try {
     const res = await fetch(`${API}/companies`);
-    const items = await res.json();
-    if (!items.length) {
+    allCompanies = await res.json();
+    updateCompanyStats(allCompanies);
+    searchEl.classList.toggle("hidden", allCompanies.length === 0);
+    if (!allCompanies.length) {
       wrap.innerHTML = '<div class="empty">No companies analyzed yet — run step 2 above to create your first one.</div>';
       return;
     }
-    const rows = items.map(item => `
-      <tr>
-        <td class="clickable" data-id="${item.company_id}">${item.company_name}</td>
-        <td>${item.industry || "-"}</td>
-        <td>${item.fit_score != null ? `<span class="score-badge">${item.fit_score}/10</span>` : "-"}</td>
-        <td>${new Date(item.created_at).toLocaleString()}</td>
-        <td><button class="link-btn" data-report="${item.company_id}">.md</button></td>
-      </tr>`).join("");
-    wrap.innerHTML = `
-      <table>
-        <thead><tr><th>Company</th><th>Industry</th><th>Fit</th><th>When</th><th>Report</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>`;
-    wrap.querySelectorAll("td.clickable").forEach(cell => {
-      cell.addEventListener("click", async () => {
-        const res = await fetch(`${API}/companies/${cell.dataset.id}`);
-        if (res.ok) showResult(await res.json());
-      });
-    });
-    wrap.querySelectorAll("button[data-report]").forEach(btn => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        window.location.href = `${API}/companies/${btn.dataset.report}/report`;
-      });
-    });
+    renderHistoryTable(allCompanies);
   } catch (e) {
     wrap.innerHTML = '<div class="empty">Couldn\'t load history.</div>';
+  }
+}
+
+document.getElementById("historySearch").addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  const filtered = !q ? allCompanies : allCompanies.filter(i =>
+    i.company_name.toLowerCase().includes(q) || (i.industry || "").toLowerCase().includes(q)
+  );
+  renderHistoryTable(filtered);
+});
+
+async function loadDocuments() {
+  const wrap = document.getElementById("docsWrap");
+  try {
+    const res = await fetch(`${API}/documents`);
+    const items = await res.json();
+    document.getElementById("statDocs").textContent = items.length;
+    if (!items.length) {
+      wrap.innerHTML = "";
+      return;
+    }
+    wrap.innerHTML = items.map(doc => `
+      <div class="doc-row">
+        <span class="doc-name">${escapeHtml(doc.file_name)}${doc.is_active ? '<span class="active-badge">Active</span>' : ""}</span>
+        <span class="doc-meta">${new Date(doc.created_at).toLocaleDateString()}</span>
+      </div>`).join("");
+  } catch (e) {
+    wrap.innerHTML = "";
   }
 }
 
@@ -485,6 +617,7 @@ document.getElementById("uploadBtn").addEventListener("click", async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Upload failed");
     setStatus(statusEl, `Uploaded: ${data.file_name}`, true);
+    loadDocuments();
   } catch (e) {
     setStatus(statusEl, e.message, false);
   }
@@ -516,6 +649,18 @@ function renderJobProgress(job) {
     ? `${job.current_company}${job.current_step ? " — " + job.current_step : ""}`
     : (job.status === "completed" ? "Done" : "Working...");
   document.getElementById("progressLabel").textContent = label;
+
+  const rowList = document.getElementById("rowStatusList");
+  if (job.row_status && job.row_status.length) {
+    rowList.innerHTML = job.row_status.map(row => `
+      <li>
+        <span class="row-chip ${row.status}">${row.status}</span>
+        <span>${escapeHtml(row.company_name)}</span>
+        ${row.status === "failed" && row.error ? `<span class="row-error">— ${escapeHtml(row.error)}</span>` : ""}
+      </li>`).join("");
+  } else {
+    rowList.innerHTML = "";
+  }
 
   if (label !== lastStepShown) {
     lastStepShown = label;
@@ -740,6 +885,7 @@ document.getElementById("sheetSubmitBtn").addEventListener("click", async () => 
 
 checkHealth();
 loadHistory();
+loadDocuments();
 resumeActiveJob();
 setInterval(checkHealth, 15000);
 </script>

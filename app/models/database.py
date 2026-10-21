@@ -68,6 +68,7 @@ class Company(Base):
     industry = Column(String(100), nullable=True)
     location = Column(String(255), nullable=True)
     linkedin_url = Column(String(255), nullable=True)
+    checkpoints = Column(JSON, nullable=True)  # per-stage pipeline status, so the report can show it later
     created_at = Column(DateTime, default=datetime.utcnow)
 
     user = relationship("User", back_populates="companies")
@@ -132,6 +133,7 @@ class BatchJob(Base):
     current_company = Column(String(255), nullable=True)
     current_step = Column(String(255), nullable=True)
     company_ids = Column(JSON, default=list)  # company_id of each row processed, in order
+    row_status = Column(JSON, default=list)  # live per-row status: [{company_name, status, company_id?, error?}]
     created_at = Column(DateTime, default=datetime.utcnow)
     finished_at = Column(DateTime, nullable=True)
 
@@ -165,6 +167,11 @@ def init_db(database_url: str):
                 conn.exec_driver_sql("ALTER TABLE batch_jobs ADD COLUMN current_step VARCHAR(255)")
             if "company_ids" not in cols:
                 conn.exec_driver_sql("ALTER TABLE batch_jobs ADD COLUMN company_ids JSON DEFAULT '[]'")
+            if "row_status" not in cols:
+                conn.exec_driver_sql("ALTER TABLE batch_jobs ADD COLUMN row_status JSON DEFAULT '[]'")
+            company_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(companies)")}
+            if "checkpoints" not in company_cols:
+                conn.exec_driver_sql("ALTER TABLE companies ADD COLUMN checkpoints JSON")
             conn.commit()
 
     return engine
