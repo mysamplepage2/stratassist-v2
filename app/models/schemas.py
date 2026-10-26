@@ -14,10 +14,15 @@ class DocumentUploadResponse(BaseModel):
     status: str
     graph_json_path: Optional[str] = None
     created_at: datetime
-    is_active: bool = False  # whether this is the doc currently used for fit scoring
+    is_active: bool = False  # whether this doc counts toward fit scoring/email context
 
     class Config:
         from_attributes = True
+
+
+class DocumentActiveUpdate(BaseModel):
+    """Toggle a document's active state"""
+    active: bool
 
 
 class CompanyInput(BaseModel):

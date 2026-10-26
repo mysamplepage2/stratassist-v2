@@ -38,6 +38,7 @@ class DocumentUpload(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     extracted_text = Column(Text, nullable=True)
     graph_json_path = Column(String(512), nullable=True)  # Path to graph.json
+    active = Column(Boolean, default=True)  # included in fit-scoring/email context when True
 
     user = relationship("User", back_populates="uploads")
     graph_data = relationship("KnowledgeGraph", back_populates="upload")
@@ -172,6 +173,9 @@ def init_db(database_url: str):
             company_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(companies)")}
             if "checkpoints" not in company_cols:
                 conn.exec_driver_sql("ALTER TABLE companies ADD COLUMN checkpoints JSON")
+            doc_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(document_uploads)")}
+            if "active" not in doc_cols:
+                conn.exec_driver_sql("ALTER TABLE document_uploads ADD COLUMN active BOOLEAN DEFAULT 1")
             conn.commit()
 
     return engine

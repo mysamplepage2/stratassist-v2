@@ -26,19 +26,23 @@ DEFAULT_FIT_CRITERIA = (
 )
 
 
-def get_latest_company_profile(db: Session) -> tuple[str, str]:
-    """The most recently uploaded 'teach it about your company' doc, used as the
-    context the fit score and email are generated against. Falls back to a fixed
-    generic rubric when nothing has been uploaded yet."""
-    upload = (
+def get_company_profile(db: Session) -> tuple[str, str]:
+    """Every active, completed 'teach it about your company' doc, concatenated into
+    one context used for fit scoring and email generation. Falls back to a fixed
+    generic rubric when nothing is active (nothing uploaded, or all toggled off)."""
+    uploads = (
         db.query(database.DocumentUpload)
-        .filter(database.DocumentUpload.status == "completed")
-        .order_by(database.DocumentUpload.created_at.desc())
-        .first()
+        .filter(database.DocumentUpload.status == "completed", database.DocumentUpload.active == True)
+        .order_by(database.DocumentUpload.created_at.asc())
+        .all()
     )
-    if upload and upload.extracted_text:
-        return upload.extracted_text, upload.file_name
-    return DEFAULT_FIT_CRITERIA, "general B2B criteria (no company doc uploaded)"
+    uploads = [u for u in uploads if u.extracted_text]
+    if not uploads:
+        return DEFAULT_FIT_CRITERIA, "general B2B criteria (no company doc uploaded)"
+
+    context = "\n\n".join(f"=== {u.file_name} ===\n{u.extracted_text}" for u in uploads)
+    names = ", ".join(u.file_name for u in uploads)
+    return context, names
 
 
 def _parse_fit_score(fit_analysis_raw: str) -> float:
@@ -109,7 +113,7 @@ def run_company_pipeline(
     # write lock for the whole pipeline and block any other writer for minutes.
     company_id = str(uuid.uuid4())
 
-    bgcc_context, scored_against = get_latest_company_profile(db)
+    bgcc_context, scored_against = get_company_profile(db)
     guidance_note = f"\n\nAdditional guidance from the user for this analysis: {guidance}" if guidance else ""
 
     try:

@@ -291,8 +291,8 @@
   <div class="steps">
     <section class="panel">
       <h2><span class="step-num">1</span>Teach it about your company <span style="color:var(--muted); font-weight:400; font-size:12px; margin-left:6px;">(optional)</span></h2>
-      <p class="help">Upload a document describing what you offer. The fit score and email are generated against this doc — skip it and scoring falls back to a generic rubric.</p>
-      <input type="file" id="file" accept=".txt,.md">
+      <p class="help">Upload one or more documents describing what you offer. Every doc marked active below is used together for fit scoring and email generation — skip this and scoring falls back to a generic rubric.</p>
+      <input type="file" id="file" multiple>
       <button id="uploadBtn">Upload</button>
       <div id="uploadStatus" class="status"></div>
       <div id="docsWrap" style="margin-top:14px;"></div>
@@ -593,9 +593,30 @@ async function loadDocuments() {
     }
     wrap.innerHTML = items.map(doc => `
       <div class="doc-row">
-        <span class="doc-name">${escapeHtml(doc.file_name)}${doc.is_active ? '<span class="active-badge">Active</span>' : ""}</span>
-        <span class="doc-meta">${new Date(doc.created_at).toLocaleDateString()}</span>
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+          <input type="checkbox" data-toggle="${doc.upload_id}" ${doc.is_active ? "checked" : ""}>
+          <span class="doc-name">${escapeHtml(doc.file_name)}</span>
+        </label>
+        <span style="display:flex; align-items:center; gap:10px;">
+          <span class="doc-meta">${new Date(doc.created_at).toLocaleDateString()}</span>
+          <button class="link-btn" data-delete="${doc.upload_id}">remove</button>
+        </span>
       </div>`).join("");
+    wrap.querySelectorAll("[data-toggle]").forEach(cb => {
+      cb.addEventListener("change", async () => {
+        await fetch(`${API}/documents/${cb.dataset.toggle}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active: cb.checked }),
+        });
+      });
+    });
+    wrap.querySelectorAll("[data-delete]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        await fetch(`${API}/documents/${btn.dataset.delete}`, { method: "DELETE" });
+        loadDocuments();
+      });
+    });
   } catch (e) {
     wrap.innerHTML = "";
   }
@@ -609,14 +630,14 @@ document.getElementById("uploadBtn").addEventListener("click", async () => {
     return;
   }
   const form = new FormData();
-  form.append("file", fileInput.files[0]);
+  for (const f of fileInput.files) form.append("files", f);
 
   setStatus(statusEl, "Uploading...", true);
   try {
     const res = await fetch(`${API}/upload`, { method: "POST", body: form });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Upload failed");
-    setStatus(statusEl, `Uploaded: ${data.file_name}`, true);
+    setStatus(statusEl, `Uploaded ${data.length} file${data.length === 1 ? "" : "s"}.`, true);
     loadDocuments();
   } catch (e) {
     setStatus(statusEl, e.message, false);

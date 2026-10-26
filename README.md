@@ -135,7 +135,7 @@ Also reports whether the local Ollama server is reachable (`ollama_ready`).
 ### Upload Document
 ```bash
 POST /api/v1/upload
-- file: text document (.txt/.md)
+- file: any document (.pdf and .docx are parsed properly; everything else is read as plain text)
 ```
 Extracts knowledge graph → `graph.json`
 

@@ -17,7 +17,7 @@ import uuid
 from app.config import get_settings
 from app.models import schemas, database
 from app.services.graphify_parser import get_graphify_parser
-from app.services.pipeline import run_company_pipeline, get_latest_company_profile
+from app.services.pipeline import run_company_pipeline, get_company_profile
 from app.services.typst_report import build_typst_source, compile_typst_to_pdf, typst_available
 
 logger = logging.getLogger(__name__)
@@ -126,7 +126,7 @@ def get_company(company_id: str, db: Session = Depends(get_db)):
 
     pain_points_text = str(insight.pain_points.get("data", "")) if insight and insight.pain_points else ""
     fit_score = insight.fit_score if insight and insight.fit_score is not None else 0.0
-    _, scored_against = get_latest_company_profile(db)
+    _, scored_against = get_company_profile(db)
 
     return schemas.FullAnalysisResponse(
         company_id=company.company_id,
@@ -151,7 +151,7 @@ def download_company_report(company_id: str, db: Session = Depends(get_db)):
 
     pain_points_text = str(insight.pain_points.get("data", "")) if insight and insight.pain_points else ""
     fit_score = insight.fit_score if insight and insight.fit_score is not None else 0.0
-    _, scored_against = get_latest_company_profile(db)
+    _, scored_against = get_company_profile(db)
 
     source = build_typst_source(
         company.company_name, company.industry, company.location, company.website,
@@ -176,80 +176,86 @@ def download_company_report(company_id: str, db: Session = Depends(get_db)):
     )
 
 
-@router.post("/upload", response_model=schemas.DocumentUploadResponse)
+def _extract_text_from_upload(content: bytes, filename: str) -> str:
+    """Extracts readable text from an uploaded file. PDF/DOCX get real parsing
+    (the libraries were already a dependency but unused); anything else falls
+    back to treating it as plain text."""
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+
+    if ext == "pdf":
+        try:
+            from PyPDF2 import PdfReader
+            reader = PdfReader(io.BytesIO(content))
+            return "\n".join(page.extract_text() or "" for page in reader.pages)
+        except Exception as e:
+            logger.error(f"PDF extraction failed for {filename}: {e}")
+
+    if ext == "docx":
+        try:
+            from docx import Document
+            doc = Document(io.BytesIO(content))
+            return "\n".join(p.text for p in doc.paragraphs)
+        except Exception as e:
+            logger.error(f"DOCX extraction failed for {filename}: {e}")
+
+    return content.decode("utf-8", errors="ignore")
+
+
+def _save_one_upload(file_bytes: bytes, filename: str, db: Session) -> database.DocumentUpload:
+    """Shared by every file in a multi-file upload - parses, stores, and returns the row."""
+    upload_id = str(uuid.uuid4())
+
+    file_path = f"{settings.UPLOAD_DIR}/{upload_id}_{filename}"
+    with open(file_path, "wb") as f:
+        f.write(file_bytes)
+
+    text_content = _extract_text_from_upload(file_bytes, filename)
+
+    parser = get_graphify_parser(settings.GRAPH_OUTPUT_DIR)
+    graph = parser.parse_document(text_content, filename)
+    graph_path = parser.save_graph(graph, upload_id)
+
+    db_upload = database.DocumentUpload(
+        upload_id=upload_id,
+        user_id="default_user",
+        file_name=filename,
+        file_type=filename.split(".")[-1] if "." in filename else "",
+        file_path=file_path,
+        file_size_bytes=len(file_bytes),
+        status="completed",
+        extracted_text=text_content[:5000],
+        graph_json_path=str(graph_path),
+        active=True
+    )
+    db.add(db_upload)
+    db.add(database.KnowledgeGraph(
+        upload_id=upload_id,
+        graph_json=graph,
+        entities_count=len(graph.get("nodes", [])),
+        relationships_count=len(graph.get("edges", []))
+    ))
+    return db_upload
+
+
+@router.post("/upload", response_model=list[schemas.DocumentUploadResponse])
 async def upload_document(
-    file: UploadFile = File(...),
+    files: list[UploadFile] = File(...),
     db: Session = Depends(get_db)
 ):
-    """Upload BGCC document and extract knowledge graph"""
+    """Upload one or more BGCC documents - every active one is used together
+    (concatenated) for fit scoring and email generation."""
+    uploaded = []
     try:
-        logger.info(f"Uploading document: {file.filename}")
-
-        upload_id = str(uuid.uuid4())
-
-        # Read file content
-        content = await file.read()
-
-        # Save file
-        file_path = f"{settings.UPLOAD_DIR}/{upload_id}_{file.filename}"
-        with open(file_path, "wb") as f:
-            f.write(content)
-
-        # Extract text (simple implementation)
-        text_content = content.decode("utf-8", errors="ignore")
-
-        # Parse with Graphify
-        parser = get_graphify_parser(settings.GRAPH_OUTPUT_DIR)
-        graph = parser.parse_document(text_content, file.filename)
-        graph_path = parser.save_graph(graph, upload_id)
-
-        # Store in database
-        db_upload = database.DocumentUpload(
-            upload_id=upload_id,
-            user_id="default_user",
-            file_name=file.filename,
-            file_type=file.filename.split(".")[-1],
-            file_path=file_path,
-            file_size_bytes=len(content),
-            status="completed",
-            extracted_text=text_content[:5000],
-            graph_json_path=str(graph_path)
-        )
-        db.add(db_upload)
-
-        # Store graph data
-        db_graph = database.KnowledgeGraph(
-            upload_id=upload_id,
-            graph_json=graph,
-            entities_count=len(graph.get("nodes", [])),
-            relationships_count=len(graph.get("edges", []))
-        )
-        db.add(db_graph)
+        for file in files:
+            logger.info(f"Uploading document: {file.filename}")
+            content = await file.read()
+            uploaded.append(_save_one_upload(content, file.filename, db))
         db.commit()
-
-        logger.info(f"Document uploaded: {upload_id}")
-
-        return schemas.DocumentUploadResponse(
-            upload_id=upload_id,
-            file_name=file.filename,
-            file_type=db_upload.file_type,
-            status="completed",
-            graph_json_path=str(graph_path),
-            created_at=db_upload.created_at,
-            is_active=True  # it's the newest completed upload, so it's the one in use now
-        )
-
     except Exception as e:
+        db.rollback()
         logger.error(f"Upload error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
 
-
-@router.get("/documents", response_model=list[schemas.DocumentUploadResponse])
-def list_documents(db: Session = Depends(get_db)):
-    """Uploaded 'teach it about your company' docs, most recent first. The most
-    recent completed one is what the fit score and email are currently generated against."""
-    uploads = db.query(database.DocumentUpload).order_by(desc(database.DocumentUpload.created_at)).all()
-    active_id = next((u.upload_id for u in uploads if u.status == "completed"), None)
     return [
         schemas.DocumentUploadResponse(
             upload_id=u.upload_id,
@@ -258,10 +264,56 @@ def list_documents(db: Session = Depends(get_db)):
             status=u.status,
             graph_json_path=u.graph_json_path,
             created_at=u.created_at,
-            is_active=(u.upload_id == active_id)
+            is_active=u.active
+        )
+        for u in uploaded
+    ]
+
+
+@router.get("/documents", response_model=list[schemas.DocumentUploadResponse])
+def list_documents(db: Session = Depends(get_db)):
+    """Uploaded 'teach it about your company' docs, most recent first. Every doc
+    marked active is used together for fit scoring and email generation."""
+    uploads = db.query(database.DocumentUpload).order_by(desc(database.DocumentUpload.created_at)).all()
+    return [
+        schemas.DocumentUploadResponse(
+            upload_id=u.upload_id,
+            file_name=u.file_name,
+            file_type=u.file_type,
+            status=u.status,
+            graph_json_path=u.graph_json_path,
+            created_at=u.created_at,
+            is_active=bool(u.active)
         )
         for u in uploads
     ]
+
+
+@router.patch("/documents/{upload_id}", response_model=schemas.DocumentUploadResponse)
+def set_document_active(upload_id: str, request: schemas.DocumentActiveUpdate, db: Session = Depends(get_db)):
+    """Toggle whether a doc is included in fit scoring/email context."""
+    u = db.query(database.DocumentUpload).filter(database.DocumentUpload.upload_id == upload_id).first()
+    if not u:
+        raise HTTPException(status_code=404, detail="Document not found")
+    u.active = request.active
+    db.commit()
+    return schemas.DocumentUploadResponse(
+        upload_id=u.upload_id, file_name=u.file_name, file_type=u.file_type,
+        status=u.status, graph_json_path=u.graph_json_path, created_at=u.created_at,
+        is_active=bool(u.active)
+    )
+
+
+@router.delete("/documents/{upload_id}")
+def delete_document(upload_id: str, db: Session = Depends(get_db)):
+    """Removes a doc from the library - it stops counting toward fit scoring/email context."""
+    u = db.query(database.DocumentUpload).filter(database.DocumentUpload.upload_id == upload_id).first()
+    if not u:
+        raise HTTPException(status_code=404, detail="Document not found")
+    db.query(database.KnowledgeGraph).filter(database.KnowledgeGraph.upload_id == upload_id).delete()
+    db.delete(u)
+    db.commit()
+    return {"status": "deleted", "upload_id": upload_id}
 
 
 def _start_batch_job(db: Session, background_tasks: BackgroundTasks, rows: list[dict], guidance: Optional[str]) -> database.BatchJob:
