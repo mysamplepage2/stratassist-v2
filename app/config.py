@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     OLLAMA_MODEL_FAST: str = "llama3.1"  # Fast/cheap preprocessing
     OLLAMA_TEMPERATURE: float = 0.7
     OLLAMA_NUM_CTX: int = 8192  # context window tokens - langchain-ollama defaults to Ollama's own default (2048) otherwise
+    OLLAMA_EMBED_MODEL: str = "nomic-embed-text"  # for GraphRAG retrieval - `ollama pull nomic-embed-text`
 
     # Database
     DATABASE_URL: str = "sqlite:///stratassist.db"

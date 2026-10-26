@@ -120,6 +120,7 @@ class HealthCheckResponse(BaseModel):
     version: str = "2.0"
     ollama_ready: bool = False
     typst_ready: bool = False
+    embeddings_ready: bool = False
 
 
 class CompanyHistoryItem(BaseModel):

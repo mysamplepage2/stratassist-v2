@@ -16,6 +16,7 @@ from app.config import get_settings
 from app.models import database
 from app.services.playwright_research import research_company_sync
 from app.services.llm_chains import get_chains
+from app.services import graph_rag
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -132,7 +133,32 @@ def run_company_pipeline(
             settings.OLLAMA_MODEL_MAIN,
             settings.OLLAMA_MODEL_FAST,
             settings.OLLAMA_TEMPERATURE,
-            settings.OLLAMA_NUM_CTX
+            settings.OLLAMA_NUM_CTX,
+            settings.OLLAMA_EMBED_MODEL
+        )
+
+        # GraphRAG: build a small entity-relationship graph from what was actually
+        # scraped, plus one from the company-capabilities doc(s). Downstream stages
+        # retrieve only the facts relevant to their own question instead of every
+        # stage reading the entire blob - this is also what stops an unrelated
+        # example client mentioned in a capabilities doc from bleeding into another
+        # company's pain points/email (nothing about them ranks as "relevant" to a
+        # query about a different target company).
+        step("Building research knowledge graph...")
+        website_data = research_data.get("research", {}).get("website") or {}
+        company_sources = [("homepage", website_data.get("body_text", ""))] + [
+            (p.get("title") or p.get("url", "page"), p.get("text", ""))
+            for p in website_data.get("pages", [])
+        ]
+        company_graph = graph_rag.build_graph(chains, company_name, company_sources)
+
+        step("Building capabilities knowledge graph...")
+        # Skip the LLM call entirely when there's nothing real to extract from (no
+        # doc uploaded - bgcc_context is just the generic fallback rubric text).
+        library_graph = (
+            graph_rag.build_graph(chains, "BGCC", [("company capabilities", bgcc_context)])
+            if scored_against != "general B2B criteria (no company doc uploaded)"
+            else graph_rag.build_graph(chains, "BGCC", [])
         )
 
         step("Processing research...")
@@ -142,26 +168,38 @@ def run_company_pipeline(
         insights_text = str(research_result.get("insights", ""))
 
         step("Identifying pain points...")
+        company_facts = graph_rag.retrieve_relevant_facts(
+            chains, company_graph, f"{company_name} business, products, challenges"
+        )
+        capability_facts = graph_rag.retrieve_relevant_facts(
+            chains, library_graph, f"services relevant to {industry or company_name}"
+        )
+        company_info = insights_text + (f"\n\nKey facts:\n{company_facts}" if company_facts else "") + guidance_note
+        knowledge_graph_text = capability_facts or bgcc_context
         pain_points_result = chains.analyze_pain_points(
-            company_name, industry or "Technology", insights_text + guidance_note, bgcc_context
+            company_name, industry or "Technology", company_info, knowledge_graph_text
         )
         if pain_points_result.get("status") != "success":
             fail_checkpoint(f"— the local model failed: {pain_points_result.get('error', 'unknown error')}")
         pain_points_text = str(pain_points_result.get("pain_points", ""))
 
         step("Scoring fit...")
-        fit_result = chains.analyze_fit(company_name, pain_points_text + guidance_note, bgcc_context)
+        fit_capability_facts = graph_rag.retrieve_relevant_facts(chains, library_graph, pain_points_text[:300])
+        fit_result = chains.analyze_fit(
+            company_name, pain_points_text + guidance_note, fit_capability_facts or bgcc_context
+        )
         if fit_result.get("status") != "success":
             fail_checkpoint(f"— the local model failed: {fit_result.get('error', 'unknown error')}")
         fit_text = str(fit_result.get("fit_analysis", ""))
         fit_score = _parse_fit_score(fit_text)
 
         step("Writing outreach email...")
+        email_capability_facts = graph_rag.retrieve_relevant_facts(chains, library_graph, pain_points_text[:300])
         email_result = chains.generate_email(
             company_name,
             insights_text,
             pain_points_text + guidance_note,
-            bgcc_context,
+            email_capability_facts or bgcc_context,
             "Schedule a discovery call"
         )
         if email_result.get("status") != "success":

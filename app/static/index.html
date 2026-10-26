@@ -268,6 +268,9 @@
   <div class="banner hidden" id="typstBanner">
     ⚠️ Typst isn't installed, so PDF reports can't be generated. Install it from <a href="https://typst.app/docs" target="_blank" style="color:#f5c25a;">typst.app/docs</a> and make sure <code>typst</code> is on your PATH.
   </div>
+  <div class="banner hidden" id="embeddingsBanner">
+    ⚠️ The embedding model (<code>nomic-embed-text</code>) isn't pulled, so the knowledge-graph retrieval that keeps answers focused falls back to unranked facts. Run <code>ollama pull nomic-embed-text</code> for better results.
+  </div>
 
   <div class="stats-row" id="statsRow">
     <div class="stat-tile">
@@ -493,6 +496,7 @@ async function checkHealth() {
   const text = document.getElementById("statusText");
   const banner = document.getElementById("ollamaBanner");
   const typstBanner = document.getElementById("typstBanner");
+  const embeddingsBanner = document.getElementById("embeddingsBanner");
   try {
     const res = await fetch(`${API}/health`);
     const data = await res.json();
@@ -506,6 +510,7 @@ async function checkHealth() {
       banner.classList.remove("hidden");
     }
     typstBanner.classList.toggle("hidden", data.typst_ready);
+    embeddingsBanner.classList.toggle("hidden", data.embeddings_ready);
   } catch (e) {
     dot.className = "dot bad";
     text.textContent = "Backend unreachable";

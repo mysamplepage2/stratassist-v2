@@ -44,11 +44,16 @@ def get_db(request=None):
 
 @router.get("/health", response_model=schemas.HealthCheckResponse)
 async def health_check():
-    """Health check endpoint - also reports whether the local Ollama server is reachable"""
+    """Health check endpoint - also reports whether the local Ollama server is reachable
+    and whether the GraphRAG embedding model has been pulled."""
     ollama_ready = False
+    embeddings_ready = False
     try:
         r = requests.get(f"{settings.OLLAMA_BASE_URL}/api/tags", timeout=2)
         ollama_ready = r.status_code == 200
+        if ollama_ready:
+            models = [m.get("name", "") for m in r.json().get("models", [])]
+            embeddings_ready = any(m.split(":")[0] == settings.OLLAMA_EMBED_MODEL for m in models)
     except requests.RequestException:
         pass
 
@@ -57,7 +62,8 @@ async def health_check():
         "service": "StratAssist V2",
         "version": "2.0",
         "ollama_ready": ollama_ready,
-        "typst_ready": typst_available()
+        "typst_ready": typst_available(),
+        "embeddings_ready": embeddings_ready
     }
 
 

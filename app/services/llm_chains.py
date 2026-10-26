@@ -3,8 +3,8 @@ LangChain orchestration - chains for research, analysis, and content generation
 """
 import logging
 import json
-from typing import Dict, Any, Optional
-from langchain_ollama import OllamaLLM
+from typing import Dict, Any, List, Optional
+from langchain_ollama import OllamaLLM, OllamaEmbeddings
 from langchain_core.prompts import PromptTemplate
 
 logger = logging.getLogger(__name__)
@@ -24,10 +24,12 @@ class StratAssistChains:
         model_main: str = "llama3.1",
         model_fast: str = "llama3.1",
         temperature: float = 0.7,
-        num_ctx: int = 8192
+        num_ctx: int = 8192,
+        embed_model: str = "nomic-embed-text"
     ):
         self.model_main = model_main
         self.model_fast = model_fast
+        self.embed_model = embed_model
 
         # Initialize LLMs (both point at local Ollama; same model unless overridden).
         # num_ctx matters even for today's short prompts - without it Ollama silently
@@ -35,9 +37,16 @@ class StratAssistChains:
         # actually supports, truncating input with no error.
         self.llm_main = OllamaLLM(base_url=base_url, model=model_main, temperature=temperature, num_ctx=num_ctx)
         self.llm_fast = OllamaLLM(base_url=base_url, model=model_fast, temperature=temperature, num_ctx=num_ctx)
+        self.embeddings = OllamaEmbeddings(base_url=base_url, model=embed_model)
 
         # Create prompt templates
         self._create_prompts()
+
+    def embed(self, texts: List[str]) -> List[List[float]]:
+        """Embeds a batch of strings for GraphRAG retrieval. Raises if the embedding
+        model isn't pulled (`ollama pull nomic-embed-text`) - callers should catch
+        and fall back to unranked text."""
+        return self.embeddings.embed_documents(texts)
 
     def _create_prompts(self):
         """Initialize all prompt templates"""
@@ -145,6 +154,28 @@ SUBJECT: [compelling subject]
                 "company_name", "company_summary", "pain_points", "solution", "next_steps"
             ],
             template=email_template
+        )
+
+        # Chain 5: Triple extraction (GraphRAG) - turns free text into (subject,
+        # relation, object) facts, which get embedded and ranked for retrieval
+        # instead of dumping the whole source text into every downstream prompt.
+        triples_template = """Extract factual (subject, relation, object) triples from this text
+about {company_name}.
+
+Text:
+{text}
+
+Focus on: what the company does, products/services, industry, size, location,
+technology, partnerships, customers. Keep subject/object short (a few words each).
+Extract up to 15 triples - fewer is fine if the text doesn't support more.
+
+Respond with ONLY a JSON array, no other text, each item exactly:
+{{"subject": "...", "relation": "...", "object": "..."}}
+If nothing substantive is in the text, respond with []."""
+
+        self.triples_prompt = PromptTemplate(
+            input_variables=["company_name", "text"],
+            template=triples_template
         )
 
     def process_research(self, company_name: str, research_data: str) -> Dict[str, Any]:
@@ -284,6 +315,31 @@ SUBJECT: [compelling subject]
                 "chain": "email"
             }
 
+    def extract_triples(self, company_name: str, text: str) -> Dict[str, Any]:
+        """Chain 5: Extract (subject, relation, object) facts for GraphRAG - uses
+        the fast model since this runs once per scraped page/doc, not just once
+        per company."""
+        logger.info(f"Extracting triples for {company_name}")
+
+        try:
+            prompt_text = self.triples_prompt.format(company_name=company_name, text=text)
+            result = self.llm_fast.invoke(prompt_text)
+
+            return {
+                "status": "success",
+                "company_name": company_name,
+                "triples": result,
+                "chain": "triples"
+            }
+
+        except Exception as e:
+            logger.error(f"Triples chain error: {e}")
+            return {
+                "status": "error",
+                "error": str(e),
+                "chain": "triples"
+            }
+
 
 # Singleton instance
 _chains = None
@@ -294,10 +350,11 @@ def get_chains(
     model_main: str = "llama3.1",
     model_fast: str = "llama3.1",
     temperature: float = 0.7,
-    num_ctx: int = 8192
+    num_ctx: int = 8192,
+    embed_model: str = "nomic-embed-text"
 ) -> StratAssistChains:
     """Get or create chains instance"""
     global _chains
     if _chains is None:
-        _chains = StratAssistChains(base_url, model_main, model_fast, temperature, num_ctx)
+        _chains = StratAssistChains(base_url, model_main, model_fast, temperature, num_ctx, embed_model)
     return _chains

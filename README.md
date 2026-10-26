@@ -10,6 +10,7 @@ Generate personalized sales emails using document knowledge graphs, web research
 - 📄 Parse BGCC documents → Graphify knowledge graphs
 - 🌐 Scrape web data (LinkedIn, websites, news) with Playwright
 - 🧠 Company analysis with a local LLM (Ollama + Llama)
+- 🕸️ GraphRAG retrieval: builds a small knowledge graph from scraped pages and your company docs, retrieves only the relevant facts per prompt instead of dumping everything
 - 📧 Generate personalized sales emails
 - 📄 Downloadable PDF reports (Typst), with per-stage pipeline checkpoints
 - 📊 Track all analysis in SQLite database
@@ -22,6 +23,7 @@ Generate personalized sales emails using document knowledge graphs, web research
 |-----------|-----------|
 | **Backend** | FastAPI + Uvicorn |
 | **LLM Orchestration** | LangChain |
+| **GraphRAG** | networkx (graph) + Ollama embeddings (`nomic-embed-text`) |
 | **AI Models** | Ollama (local Llama, e.g. `llama3.1`) |
 | **Web Scraping** | Playwright |
 | **Document Parsing** | Graphify → graph.json |
@@ -85,12 +87,15 @@ playwright install
 
 **Checkpoint:** your prompt now starts with `(venv)`. If `pip install` or `playwright install` shows a wall of red text, scroll up and read the first error line — it's almost always one missing system package named in the message.
 
-### 6. Pull the AI model (one-time, ~5GB download)
+### 6. Pull the AI models (one-time, ~5.3GB download)
 
 ```bash
 ollama pull llama3.1
+ollama pull nomic-embed-text
 ```
-**Checkpoint:** wait for it to say `success`. Size and your internet speed decide how long this takes — it can be several minutes.
+`nomic-embed-text` (~274MB) powers GraphRAG retrieval - without it, research still works but falls back to unranked facts instead of similarity-ranked ones.
+
+**Checkpoint:** wait for both to say `success`. Size and your internet speed decide how long this takes — it can be several minutes.
 
 ### 7. Set up configuration
 
@@ -271,6 +276,9 @@ ollama list          # is llama3.1 there?
 ollama pull llama3.1 # if not
 ```
 Ollama runs as a background service once installed — if `ollama list` fails entirely, reinstall from [ollama.com](https://ollama.com/download).
+
+### Pain points/email feel generic or unfocused
+Run `ollama pull nomic-embed-text` and check `embeddings_ready` at `/api/v1/health` - without it, GraphRAG retrieval falls back to unranked facts (still works, just less precisely targeted).
 
 ### "Typst CLI not found" when downloading a report
 Typst isn't installed, or your terminal was opened before you installed it. Install from [typst.app/docs](https://typst.app/docs), then **fully close and restart the server** (and your terminal, if `typst --version` fails there too) — PATH changes don't apply to processes already running.
