@@ -143,14 +143,14 @@ def run_company_pipeline(
 
         step("Identifying pain points...")
         pain_points_result = chains.analyze_pain_points(
-            company_name, industry or "Technology", str(research_result) + guidance_note, bgcc_context
+            company_name, industry or "Technology", insights_text + guidance_note, bgcc_context
         )
         if pain_points_result.get("status") != "success":
             fail_checkpoint(f"— the local model failed: {pain_points_result.get('error', 'unknown error')}")
         pain_points_text = str(pain_points_result.get("pain_points", ""))
 
         step("Scoring fit...")
-        fit_result = chains.analyze_fit(company_name, str(pain_points_result) + guidance_note, bgcc_context)
+        fit_result = chains.analyze_fit(company_name, pain_points_text + guidance_note, bgcc_context)
         if fit_result.get("status") != "success":
             fail_checkpoint(f"— the local model failed: {fit_result.get('error', 'unknown error')}")
         fit_text = str(fit_result.get("fit_analysis", ""))
@@ -159,8 +159,8 @@ def run_company_pipeline(
         step("Writing outreach email...")
         email_result = chains.generate_email(
             company_name,
-            "Company being analyzed",
-            str(pain_points_result) + guidance_note,
+            insights_text,
+            pain_points_text + guidance_note,
             bgcc_context,
             "Schedule a discovery call"
         )
@@ -169,13 +169,17 @@ def run_company_pipeline(
 
         email_body = email_result.get("email", "")
         email_subject = "Business Growth Opportunity"
-        if "SUBJECT:" in email_body and "BODY:" in email_body:
-            # Slice from the markers themselves (not split-from-start) so any preamble
-            # the model adds before "SUBJECT:" doesn't leak into the subject line.
-            subject_start = email_body.index("SUBJECT:") + len("SUBJECT:")
-            body_start = email_body.index("BODY:")
-            email_subject = email_body[subject_start:body_start].strip().strip("*").strip()
-            email_body = email_body[body_start + len("BODY:"):].strip()
+        # Only require a SUBJECT marker, not BODY too - models often skip the BODY:
+        # label entirely since real emails don't have one (just Subject, then the
+        # body). Case-insensitive and tolerant of markdown bold around the marker.
+        subject_match = re.search(r"\**\s*subject\s*:\s*\**\s*(.+)", email_body, re.IGNORECASE)
+        if subject_match:
+            # Slice from the marker itself (not split-from-start) so any preamble the
+            # model adds before it doesn't leak into the subject line.
+            email_subject = subject_match.group(1).strip().strip("*").strip()
+            email_body = email_body[subject_match.end():].strip()
+            # Drop a redundant BODY: label if the model did include one
+            email_body = re.sub(r"^\**\s*body\s*:\s*\**\s*", "", email_body, flags=re.IGNORECASE)
 
         step("Saving...")
     except Exception:

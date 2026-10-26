@@ -55,7 +55,9 @@ Extract:
 3. Key products/services
 4. Company size and funding
 
-Format as structured JSON."""
+Write this as a short plain-English paragraph - no JSON, no markdown code fences,
+no field-label prefixes. If the research data doesn't mention something, just
+omit it rather than writing "Unknown"."""
 
         self.research_prompt = PromptTemplate(
             input_variables=["company_name", "research_data"],
@@ -69,10 +71,15 @@ Company: {company_name}
 Industry: {industry}
 Company Info: {company_info}
 
-Knowledge Graph (relevant services/capabilities):
+Knowledge Graph (BGCC's own services/capabilities - may include past client names or case
+studies as examples of work BGCC has done; those are illustrations of BGCC's capability,
+NOT the company being analyzed here):
 {knowledge_graph}
 
-Identify 3-5 specific pain points that BGCC can address.
+Identify 3-5 specific pain points that BGCC can address for {company_name} specifically.
+Do not describe or reference any other company by name, even if one appears in the
+Knowledge Graph above - if {company_name} isn't actually described there, infer likely
+pain points from the Company Info and Industry instead.
 
 Format as a Markdown bulleted list, one top-level bullet per pain point, each with two
 indented sub-bullets. Exactly this shape:
@@ -93,9 +100,10 @@ industry relevance, company size/budget signals, and how severe the pain points 
 
 Company: {company_name}
 Pain Points: {pain_points}
-What we offer (BGCC capabilities, or general criteria if nothing was uploaded): {bgcc_capabilities}
+What we offer (BGCC capabilities, or general criteria if nothing was uploaded - any client
+names in here are just examples of past work, not {company_name} itself): {bgcc_capabilities}
 
-Respond with ONLY strict JSON, no other text, in exactly this shape:
+Respond with ONLY strict JSON about {company_name}, no other text, in exactly this shape:
 {{"fit_score": <integer 1-10>, "reasons": ["reason 1", "reason 2", "reason 3"], "engagement_areas": ["area 1", "area 2"], "value_proposition": "one sentence"}}"""
 
         self.fit_prompt = PromptTemplate(
@@ -109,10 +117,12 @@ Respond with ONLY strict JSON, no other text, in exactly this shape:
 Recipient Company: {company_name}
 Company Summary: {company_summary}
 Pain Points: {pain_points}
-How We Help: {solution}
+How We Help (our own capabilities - any client names here are just past-work examples,
+not {company_name}): {solution}
 Next Steps: {next_steps}
 
-Write a professional, personalized email that:
+Write a professional, personalized email to {company_name} (never to or about any other
+company named in "How We Help") that:
 1. Shows understanding of their business
 2. Addresses their specific pain points
 3. Proposes clear value
@@ -124,9 +134,11 @@ Email should be:
 - Personalized and specific
 - Clear call to action
 
-Format:
+Format exactly like this - a real email has no "BODY:" label, just a subject line
+then the message, so don't add one:
 SUBJECT: [compelling subject]
-BODY: [email body]"""
+
+[the email body, starting with the greeting]"""
 
         self.email_prompt = PromptTemplate(
             input_variables=[
