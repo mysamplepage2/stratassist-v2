@@ -21,8 +21,8 @@ class StratAssistChains:
     def __init__(
         self,
         base_url: str = "http://localhost:11434",
-        model_main: str = "llama3.1",
-        model_fast: str = "llama3.1",
+        model_main: str = "qwen3.8:27b",
+        model_fast: str = "llama3.2:1b",
         temperature: float = 0.7,
         num_ctx: int = 8192,
         embed_model: str = "nomic-embed-text"
@@ -347,8 +347,8 @@ _chains = None
 
 def get_chains(
     base_url: str = "http://localhost:11434",
-    model_main: str = "llama3.1",
-    model_fast: str = "llama3.1",
+    model_main: str = "qwen3.8:27b",
+    model_fast: str = "llama3.2:1b",
     temperature: float = 0.7,
     num_ctx: int = 8192,
     embed_model: str = "nomic-embed-text"

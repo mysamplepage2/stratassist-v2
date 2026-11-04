@@ -24,7 +24,7 @@ Generate personalized sales emails using document knowledge graphs, web research
 | **Backend** | FastAPI + Uvicorn |
 | **LLM Orchestration** | LangChain |
 | **GraphRAG** | networkx (graph) + Ollama embeddings (`nomic-embed-text`) |
-| **AI Models** | Ollama (local Llama, e.g. `llama3.1`) |
+| **AI Models** | Ollama (`qwen3.8:27b` quality, `llama3.2:1b` fast preprocessing) |
 | **Web Scraping** | Playwright |
 | **Document Parsing** | Graphify → graph.json |
 | **Reports** | Typst (compiled to PDF on demand) |
@@ -87,15 +87,22 @@ playwright install
 
 **Checkpoint:** your prompt now starts with `(venv)`. If `pip install` or `playwright install` shows a wall of red text, scroll up and read the first error line — it's almost always one missing system package named in the message.
 
-### 6. Pull the AI models (one-time, ~5.3GB download)
+### 6. Pull the AI models (one-time, ~18.5GB download)
 
 ```bash
-ollama pull llama3.1
+ollama pull qwen3.8:27b
+ollama pull llama3.2:1b
 ollama pull nomic-embed-text
 ```
-`nomic-embed-text` (~274MB) powers GraphRAG retrieval - without it, research still works but falls back to unranked facts instead of similarity-ranked ones.
+`qwen3.8:27b` (~17GB) is the main quality model - it needs real RAM/VRAM headroom (16GB total system
+RAM is not enough and causes heavy swapping/very slow responses; 32GB+ recommended). `llama3.2:1b`
+(~1.3GB) handles quick preprocessing. `nomic-embed-text` (~274MB) powers GraphRAG retrieval - without
+it, research still works but falls back to unranked facts instead of similarity-ranked ones.
 
-**Checkpoint:** wait for both to say `success`. Size and your internet speed decide how long this takes — it can be several minutes.
+If your machine doesn't have the RAM for `qwen3.8:27b`, swap it for something smaller in `.env`
+(e.g. `ollama pull llama3.1` and set `OLLAMA_MODEL_MAIN=llama3.1`).
+
+**Checkpoint:** wait for all three to say `success`. Size and your internet speed decide how long this takes — it can be a while.
 
 ### 7. Set up configuration
 
@@ -121,7 +128,7 @@ Go to **http://localhost:8000/ui** in your browser.
 
 ## Quick Start (Docker)
 
-Ollama still needs to run on your **host** machine (not inside the container) — install it from [ollama.com](https://ollama.com/download) and run `ollama pull llama3.1` first.
+Ollama still needs to run on your **host** machine (not inside the container) — install it from [ollama.com](https://ollama.com/download) and run `ollama pull qwen3.8:27b && ollama pull llama3.2:1b` first.
 
 ```bash
 docker-compose up
@@ -193,8 +200,8 @@ Edit `.env`:
 ```env
 # Local LLM (Ollama) - no API key needed
 OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL_MAIN=llama3.1
-OLLAMA_MODEL_FAST=llama3.1
+OLLAMA_MODEL_MAIN=qwen3.8:27b
+OLLAMA_MODEL_FAST=llama3.2:1b
 
 # Database
 DATABASE_URL=sqlite:///stratassist.db
@@ -272,8 +279,8 @@ Python or Git isn't installed, or wasn't added to PATH. Reinstall from the links
 ### "AI engine offline" / `ollama_ready: false`
 Ollama isn't running or the model isn't pulled. Check:
 ```bash
-ollama list          # is llama3.1 there?
-ollama pull llama3.1 # if not
+ollama list                 # is qwen3.8:27b there?
+ollama pull qwen3.8:27b     # if not
 ```
 Ollama runs as a background service once installed — if `ollama list` fails entirely, reinstall from [ollama.com](https://ollama.com/download).
 

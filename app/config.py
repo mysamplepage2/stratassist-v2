@@ -15,8 +15,8 @@ class Settings(BaseSettings):
 
     # Ollama Configuration (local LLM, no API key needed)
     OLLAMA_BASE_URL: str = "http://localhost:11434"
-    OLLAMA_MODEL_MAIN: str = "llama3.1"  # Main analysis model
-    OLLAMA_MODEL_FAST: str = "llama3.1"  # Fast/cheap preprocessing
+    OLLAMA_MODEL_MAIN: str = "qwen3.8:27b"  # Main analysis model
+    OLLAMA_MODEL_FAST: str = "llama3.2:1b"  # Fast/cheap preprocessing
     OLLAMA_TEMPERATURE: float = 0.7
     OLLAMA_NUM_CTX: int = 8192  # context window tokens - langchain-ollama defaults to Ollama's own default (2048) otherwise
     OLLAMA_EMBED_MODEL: str = "nomic-embed-text"  # for GraphRAG retrieval - `ollama pull nomic-embed-text`
