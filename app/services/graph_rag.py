@@ -55,7 +55,10 @@ def build_graph(chains, company_name: str, sources: List[Tuple[str, str]]) -> nx
             logger.warning(f"Triple extraction failed for '{label}': {result.get('error')}")
             continue
 
-        for t in _parse_triples(result.get("triples", "")):
+        triples = _parse_triples(result.get("triples", ""))
+        if not triples:
+            logger.warning(f"No triples extracted from '{label}' for {company_name}")
+        for t in triples:
             subject = str(t["subject"]).strip()[:120]
             obj = str(t["object"]).strip()[:120]
             relation = str(t.get("relation", "related to")).strip()[:60] or "related to"

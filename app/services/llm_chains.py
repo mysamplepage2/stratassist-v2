@@ -21,7 +21,7 @@ class StratAssistChains:
     def __init__(
         self,
         base_url: str = "http://localhost:11434",
-        model_main: str = "qwen3.8:27b",
+        model_main: str = "qwen3.5:4b",
         model_fast: str = "llama3.2:1b",
         temperature: float = 0.7,
         num_ctx: int = 8192,
@@ -315,15 +315,25 @@ If nothing substantive is in the text, respond with []."""
                 "chain": "email"
             }
 
+    def write_section(self, prompt_text: str) -> Dict[str, Any]:
+        """Strategy-report section writer. Output is free-form markdown the report
+        renderer converts; a failure is returned as a status, never raised, so one
+        bad section doesn't abort the whole analysis."""
+        try:
+            return {"status": "success", "text": self.llm_main.invoke(prompt_text)}
+        except Exception as e:
+            logger.error(f"Strategy section failed: {e}")
+            return {"status": "error", "error": str(e)}
+
     def extract_triples(self, company_name: str, text: str) -> Dict[str, Any]:
-        """Chain 5: Extract (subject, relation, object) facts for GraphRAG - uses
-        the fast model since this runs once per scraped page/doc, not just once
-        per company."""
+        """Chain 5: Extract (subject, relation, object) facts for GraphRAG. Uses the
+        main model - the 1B fast model degenerates into repeated empty "[]" output
+        for this format, which silently left every graph empty."""
         logger.info(f"Extracting triples for {company_name}")
 
         try:
             prompt_text = self.triples_prompt.format(company_name=company_name, text=text)
-            result = self.llm_fast.invoke(prompt_text)
+            result = self.llm_main.invoke(prompt_text)
 
             return {
                 "status": "success",
@@ -347,7 +357,7 @@ _chains = None
 
 def get_chains(
     base_url: str = "http://localhost:11434",
-    model_main: str = "qwen3.8:27b",
+    model_main: str = "qwen3.5:4b",
     model_fast: str = "llama3.2:1b",
     temperature: float = 0.7,
     num_ctx: int = 8192,

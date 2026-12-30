@@ -70,6 +70,7 @@ class Company(Base):
     location = Column(String(255), nullable=True)
     linkedin_url = Column(String(255), nullable=True)
     checkpoints = Column(JSON, nullable=True)  # per-stage pipeline status, so the report can show it later
+    strategy = Column(JSON, nullable=True)  # strategy report sections (see services/strategy.py)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     user = relationship("User", back_populates="companies")
@@ -173,6 +174,8 @@ def init_db(database_url: str):
             company_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(companies)")}
             if "checkpoints" not in company_cols:
                 conn.exec_driver_sql("ALTER TABLE companies ADD COLUMN checkpoints JSON")
+            if "strategy" not in company_cols:
+                conn.exec_driver_sql("ALTER TABLE companies ADD COLUMN strategy JSON")
             doc_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(document_uploads)")}
             if "active" not in doc_cols:
                 conn.exec_driver_sql("ALTER TABLE document_uploads ADD COLUMN active BOOLEAN DEFAULT 1")

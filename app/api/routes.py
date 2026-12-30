@@ -167,7 +167,11 @@ def download_company_report(company_id: str, db: Session = Depends(get_db)):
         insight.fit_analysis if insight else "",
         fit_score,
         scored_against,
-        company.checkpoints
+        company.checkpoints,
+        outreach_subject=result.email_subject if result else "",
+        outreach_body=result.email_body if result else "",
+        generated_on=(company.created_at.strftime("%d %b %Y") if company.created_at else ""),
+        strategy=company.strategy
     )
     try:
         pdf_bytes = compile_typst_to_pdf(source)

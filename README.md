@@ -12,7 +12,7 @@ Generate personalized sales emails using document knowledge graphs, web research
 - 🧠 Company analysis with a local LLM (Ollama + Llama)
 - 🕸️ GraphRAG retrieval: builds a small knowledge graph from scraped pages and your company docs, retrieves only the relevant facts per prompt instead of dumping everything
 - 📧 Generate personalized sales emails
-- 📄 Downloadable PDF reports (Typst), with per-stage pipeline checkpoints
+- 📄 Designed PDF reports (Typst): SCQA executive summary, PESTEL, Five Forces, 3Cs, business model canvas, value chain, VRIO, 7S, SWOT/TOWS, BCG/GE, Ansoff, roadmap, risk matrix, balanced scorecard, and a copy-ready outreach draft - with per-stage pipeline checkpoints
 - 📊 Track all analysis in SQLite database
 - 🖥️ Web dashboard at `/ui` — no API calls needed to use it
 - 🐳 Deploy with Docker (one command)
@@ -24,7 +24,7 @@ Generate personalized sales emails using document knowledge graphs, web research
 | **Backend** | FastAPI + Uvicorn |
 | **LLM Orchestration** | LangChain |
 | **GraphRAG** | networkx (graph) + Ollama embeddings (`nomic-embed-text`) |
-| **AI Models** | Ollama (`qwen3.8:27b` quality, `llama3.2:1b` fast preprocessing) |
+| **AI Models** | Ollama (`qwen3.5:4b` quality, `llama3.2:1b` fast preprocessing) |
 | **Web Scraping** | Playwright |
 | **Document Parsing** | Graphify → graph.json |
 | **Reports** | Typst (compiled to PDF on demand) |
@@ -87,20 +87,18 @@ playwright install
 
 **Checkpoint:** your prompt now starts with `(venv)`. If `pip install` or `playwright install` shows a wall of red text, scroll up and read the first error line — it's almost always one missing system package named in the message.
 
-### 6. Pull the AI models (one-time, ~18.5GB download)
+### 6. Pull the AI models (one-time, ~4.5GB download)
 
 ```bash
-ollama pull qwen3.8:27b
+ollama pull qwen3.5:4b
 ollama pull llama3.2:1b
 ollama pull nomic-embed-text
 ```
-`qwen3.8:27b` (~17GB) is the main quality model - it needs real RAM/VRAM headroom (16GB total system
-RAM is not enough and causes heavy swapping/very slow responses; 32GB+ recommended). `llama3.2:1b`
+`qwen3.5:4b` (~3.3GB) is the main quality model - it runs comfortably on 16GB RAM. `llama3.2:1b`
 (~1.3GB) handles quick preprocessing. `nomic-embed-text` (~274MB) powers GraphRAG retrieval - without
 it, research still works but falls back to unranked facts instead of similarity-ranked ones.
 
-If your machine doesn't have the RAM for `qwen3.8:27b`, swap it for something smaller in `.env`
-(e.g. `ollama pull llama3.1` and set `OLLAMA_MODEL_MAIN=llama3.1`).
+For a bigger quality model on a machine with more RAM, pull `qwen3.5:9b` and set `OLLAMA_MODEL_MAIN=qwen3.5:9b` in `.env`.
 
 **Checkpoint:** wait for all three to say `success`. Size and your internet speed decide how long this takes — it can be a while.
 
@@ -128,7 +126,7 @@ Go to **http://localhost:8000/ui** in your browser.
 
 ## Quick Start (Docker)
 
-Ollama still needs to run on your **host** machine (not inside the container) — install it from [ollama.com](https://ollama.com/download) and run `ollama pull qwen3.8:27b && ollama pull llama3.2:1b` first.
+Ollama still needs to run on your **host** machine (not inside the container) — install it from [ollama.com](https://ollama.com/download) and run `ollama pull qwen3.5:4b && ollama pull llama3.2:1b` first.
 
 ```bash
 docker-compose up
@@ -200,7 +198,7 @@ Edit `.env`:
 ```env
 # Local LLM (Ollama) - no API key needed
 OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL_MAIN=qwen3.8:27b
+OLLAMA_MODEL_MAIN=qwen3.5:4b
 OLLAMA_MODEL_FAST=llama3.2:1b
 
 # Database
@@ -257,7 +255,7 @@ curl -X POST http://localhost:8000/api/v1/analyze \
 curl http://localhost:8000/api/v1/batch-jobs/<job_id>
 ```
 
-Analysis takes a few minutes on CPU — it's running a real LLM locally, not calling a fast hosted API.
+Analysis takes a while on CPU — it's running a real LLM locally, not calling a fast hosted API. Expect roughly 3-4 minutes for the core research and about 15-20 more minutes for the strategy sections, since every run writes the full strategy report. Strategy market sizes are marked DATA GAP rather than estimated.
 
 ## Privacy & Security
 
@@ -279,8 +277,8 @@ Python or Git isn't installed, or wasn't added to PATH. Reinstall from the links
 ### "AI engine offline" / `ollama_ready: false`
 Ollama isn't running or the model isn't pulled. Check:
 ```bash
-ollama list                 # is qwen3.8:27b there?
-ollama pull qwen3.8:27b     # if not
+ollama list                 # is qwen3.5:4b there?
+ollama pull qwen3.5:4b     # if not
 ```
 Ollama runs as a background service once installed — if `ollama list` fails entirely, reinstall from [ollama.com](https://ollama.com/download).
 

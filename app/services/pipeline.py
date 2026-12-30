@@ -16,7 +16,7 @@ from app.config import get_settings
 from app.models import database
 from app.services.playwright_research import research_company_sync
 from app.services.llm_chains import get_chains
-from app.services import graph_rag
+from app.services import graph_rag, strategy
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -219,6 +219,23 @@ def run_company_pipeline(
             # Drop a redundant BODY: label if the model did include one
             email_body = re.sub(r"^\**\s*body\s*:\s*\**\s*", "", email_body, flags=re.IGNORECASE)
 
+        step("Writing strategy report...")
+        strategy_result = strategy.build_strategy(
+            chains,
+            {
+                "company": company_name,
+                "industry": industry or "",
+                "location": location or "",
+                "website": website or "",
+                "research": str(research_data.get("summary", "")),
+                "insights": insights_text,
+                "pain_points": pain_points_text,
+                "fit": fit_text,
+                "capabilities": bgcc_context,
+            },
+            on_step=on_step,
+        )
+
         step("Saving...")
     except Exception:
         if checkpoints and checkpoints[-1]["status"] == "running":
@@ -239,7 +256,8 @@ def run_company_pipeline(
         website=website,
         industry=industry,
         location=location,
-        checkpoints=public_checkpoints
+        checkpoints=public_checkpoints,
+        strategy=strategy_result
     ))
     db.add(database.CompanyResearch(
         company_id=company_id,
