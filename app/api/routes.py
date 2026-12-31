@@ -130,7 +130,6 @@ def get_company(company_id: str, db: Session = Depends(get_db)):
     """Full stored analysis for one past company"""
     company, insight, result, research = _load_company_bundle(company_id, db)
 
-    pain_points_text = str(insight.pain_points.get("data", "")) if insight and insight.pain_points else ""
     fit_score = insight.fit_score if insight and insight.fit_score is not None else 0.0
     _, scored_against = get_company_profile(db)
 
@@ -506,3 +505,28 @@ def get_batch_job(job_id: str, db: Session = Depends(get_db)):
     if not job:
         raise HTTPException(status_code=404, detail="Batch job not found")
     return job
+
+
+@router.get("/companies/{company_id}/detail")
+def get_company_detail(company_id: str, db: Session = Depends(get_db)):
+    """Everything the dashboard detail view shows, in one call."""
+    company, insight, result, research = _load_company_bundle(company_id, db)
+    _, scored_against = get_company_profile(db)
+    from app.services.typst_report import _clean_insights, _format_fit
+    return {
+        "company_id": company.company_id,
+        "company_name": company.company_name,
+        "industry": company.industry,
+        "location": company.location,
+        "website": company.website,
+        "created_at": company.created_at,
+        "fit_score": insight.fit_score if insight and insight.fit_score is not None else None,
+        "scored_against": scored_against,
+        "research_summary": research.content if research else "",
+        "insights": _clean_insights(insight.market_research) if insight and insight.market_research else "",
+        "pain_points": insight.pain_points.get("data", "") if insight and insight.pain_points else "",
+        "fit": _format_fit(insight.fit_analysis) if insight and insight.fit_analysis else "",
+        "email": {"subject": result.email_subject, "body": result.email_body} if result else None,
+        "checkpoints": company.checkpoints or [],
+        "strategy": company.strategy or {},
+    }

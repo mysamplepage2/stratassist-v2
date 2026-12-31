@@ -273,6 +273,20 @@
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
+
+  .modal.wide { max-width: 980px; }
+  .modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
+  .modal-head h2 { margin: 0; }
+  .meta-row { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+  .detail-block { margin-top: 18px; }
+  .detail-block h3 { font-size: 14px; margin: 0 0 8px; color: var(--accent); }
+  .detail-block h4 { font-size: 13px; margin: 12px 0 4px; }
+  .rich-table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 6px 0 12px; }
+  .rich-table th, .rich-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .rich-table th { color: var(--accent); font-weight: 600; }
+  .so-what { background: rgba(91,140,255,.12); border-left: 3px solid var(--accent); padding: 8px 12px; border-radius: 4px; margin: 6px 0 10px; font-size: 13px; }
+  .detail-block ul { margin: 4px 0 10px; padding-left: 20px; font-size: 13px; }
+  .detail-block p { font-size: 13px; line-height: 1.55; margin: 6px 0; color: var(--text); }
 </style>
 </head>
 <body>
@@ -426,6 +440,16 @@
   </div>
 </div>
 
+<div class="modal-overlay hidden" id="detailModal">
+  <div class="modal wide">
+    <div class="modal-head">
+      <h2 id="detailTitle"></h2>
+      <button class="secondary small" id="detailClose" type="button">Close</button>
+    </div>
+    <div id="detailBody"></div>
+  </div>
+</div>
+
 <script>
 const API = "/api/v1";
 
@@ -566,8 +590,7 @@ function renderHistoryTable(items) {
     </table>`;
   wrap.querySelectorAll("td.clickable").forEach(cell => {
     cell.addEventListener("click", async () => {
-      const res = await fetch(`${API}/companies/${cell.dataset.id}`);
-      if (res.ok) showResult(await res.json());
+      openDetail(cell.dataset.id);
     });
   });
   wrap.querySelectorAll("button[data-report]").forEach(btn => {
@@ -933,6 +956,80 @@ document.getElementById("sheetSubmitBtn").addEventListener("click", async () => 
   } catch (e) {
     setStatus(statusEl, e.message, false);
   }
+});
+
+
+function renderRich(text) {
+  if (!text) return "<p>N/A</p>";
+  const lines = text.split("\n");
+  let html = "", inList = false, i = 0;
+  const closeList = () => { if (inList) { html += "</ul>"; inList = false; } };
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (!line) { closeList(); i++; continue; }
+    if (line.startsWith("|")) {
+      closeList();
+      const rows = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        const cells = lines[i].trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+        if (!cells.every(c => /^:?-{2,}:?$/.test(c) || c === "")) rows.push(cells);
+        i++;
+      }
+      if (rows.length) {
+        html += '<table class="rich-table"><thead><tr>' + rows[0].map(c => `<th>${inlineMd(c)}</th>`).join("") +
+          "</tr></thead><tbody>" + rows.slice(1).map(r => "<tr>" + r.map(c => `<td>${inlineMd(c)}</td>`).join("") + "</tr>").join("") +
+          "</tbody></table>";
+      }
+      continue;
+    }
+    if (/^[-*]\s+/.test(line)) {
+      if (!inList) { html += "<ul>"; inList = true; }
+      html += `<li>${inlineMd(line.replace(/^[-*]\s+/, ""))}</li>`;
+      i++; continue;
+    }
+    closeList();
+    if (/^SO WHAT:/i.test(line)) html += `<div class="so-what"><strong>SO WHAT:</strong> ${inlineMd(line.replace(/^SO WHAT:/i, "").trim())}</div>`;
+    else if (line.startsWith("#")) html += `<h4>${inlineMd(line.replace(/^#+\s*/, ""))}</h4>`;
+    else html += `<p>${inlineMd(line)}</p>`;
+    i++;
+  }
+  closeList();
+  return html;
+}
+
+async function openDetail(companyId) {
+  const res = await fetch(`${API}/companies/${companyId}/detail`);
+  if (!res.ok) return;
+  const d = await res.json();
+  document.getElementById("detailTitle").textContent = d.company_name;
+  const sections = Object.values((d.strategy && d.strategy.sections) || {});
+  const checkpoints = (d.checkpoints || []).map(cp =>
+    `<li><span class="row-chip ${cp.status === "ok" ? "completed" : "failed"}">${cp.status === "ok" ? "done" : "failed"}</span> ${escapeHtml(cp.label)}${cp.duration != null ? ` <span class="doc-meta">(${cp.duration}s)</span>` : ""}${cp.error ? ` <span class="row-error">- ${escapeHtml(cp.error)}</span>` : ""}</li>`
+  ).join("");
+  const body = `
+    <div class="meta-row">
+      <span>${escapeHtml(d.industry || "Industry unknown")}</span>
+      <span>${escapeHtml(d.location || "Location unknown")}</span>
+      <span>${d.website ? `<a href="${escapeHtml(d.website)}" target="_blank" rel="noopener">${escapeHtml(d.website)}</a>` : "No website"}</span>
+      <span>Fit ${d.fit_score != null ? d.fit_score + "/10" : "-"}</span>
+      <span>${d.scored_against ? "Scored against: " + escapeHtml(d.scored_against) : ""}</span>
+    </div>
+    <div class="detail-block"><h3>Outreach draft</h3>
+      ${d.email ? `<div class="email-box"><div class="subject">${escapeHtml(d.email.subject)}</div><div style="white-space:pre-wrap">${escapeHtml(d.email.body)}</div></div>` : "<p>No draft yet.</p>"}
+    </div>
+    <div class="detail-block"><h3>Research summary</h3>${renderRich(d.research_summary)}</div>
+    <div class="detail-block"><h3>Key insights</h3>${renderRich(d.insights)}</div>
+    <div class="detail-block"><h3>Pain points</h3><div class="md-box">${renderMarkdown(d.pain_points)}</div></div>
+    <div class="detail-block"><h3>Fit analysis</h3>${renderRich(d.fit)}</div>
+    ${sections.map(s => `<div class="detail-block"><h3>${escapeHtml(s.title)}</h3>${renderRich(s.text)}</div>`).join("")}
+    ${checkpoints ? `<div class="detail-block"><h3>Pipeline checkpoints</h3><ul class="step-log">${checkpoints}</ul></div>` : ""}
+    <div class="detail-block"><a href="${API}/companies/${d.company_id}/report" target="_blank" rel="noopener">Download PDF report</a></div>`;
+  document.getElementById("detailBody").innerHTML = body;
+  document.getElementById("detailModal").classList.remove("hidden");
+}
+
+document.getElementById("detailClose").addEventListener("click", () => {
+  document.getElementById("detailModal").classList.add("hidden");
 });
 
 checkHealth();

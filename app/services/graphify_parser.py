@@ -3,7 +3,7 @@ Graphify parser - converts documents to graph.json with entities and relationshi
 """
 import json
 import logging
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any
 from pathlib import Path
 import re
 

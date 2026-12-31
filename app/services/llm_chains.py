@@ -2,8 +2,7 @@
 LangChain orchestration - chains for research, analysis, and content generation
 """
 import logging
-import json
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 from langchain_ollama import OllamaLLM, OllamaEmbeddings
 from langchain_core.prompts import PromptTemplate
 

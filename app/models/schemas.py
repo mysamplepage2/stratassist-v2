@@ -1,7 +1,7 @@
 """
 Pydantic schemas for API validation
 """
-from pydantic import BaseModel, EmailStr, HttpUrl, Field
+from pydantic import BaseModel, HttpUrl, Field
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 

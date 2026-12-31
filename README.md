@@ -14,7 +14,7 @@ Generate personalized sales emails using document knowledge graphs, web research
 - 📧 Generate personalized sales emails
 - 📄 Designed PDF reports (Typst): SCQA executive summary, PESTEL, Five Forces, 3Cs, business model canvas, value chain, VRIO, 7S, SWOT/TOWS, BCG/GE, Ansoff, roadmap, risk matrix, balanced scorecard, and a copy-ready outreach draft - with per-stage pipeline checkpoints
 - 📊 Track all analysis in SQLite database
-- 🖥️ Web dashboard at `/ui` — no API calls needed to use it
+- 🖥️ Web dashboard at `/ui` — no API calls needed to use it, with a company detail view
 - 🐳 Deploy with Docker (one command)
 
 ## Tech Stack
